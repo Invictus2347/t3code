@@ -194,3 +194,74 @@ it("drops chip transitions to zero duration under reduced motion", async () => {
     await session.send("Emulation.setEmulatedMedia", { features: [] });
   }
 });
+
+/** Paints any CSS colour on a canvas, so oklch and color-mix resolve to sRGB bytes. */
+function rgba(color: string): [number, number, number, number] {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  const context = canvas.getContext("2d", { willReadFrequently: true })!;
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+  return [r!, g!, b!, a! / 255];
+}
+
+function over(top: ReturnType<typeof rgba>, bottom: ReturnType<typeof rgba>) {
+  const a = top[3];
+  return [0, 1, 2].map((i) => top[i]! * a + bottom[i]! * (1 - a)).concat(1) as ReturnType<
+    typeof rgba
+  >;
+}
+
+/** The colour actually behind an element: its own and its ancestors' backgrounds, composited. */
+function effectiveBackground(element: Element): ReturnType<typeof rgba> {
+  const layers: Array<ReturnType<typeof rgba>> = [];
+  for (let node: Element | null = element; node !== null; node = node.parentElement) {
+    const layer = rgba(getComputedStyle(node).backgroundColor);
+    if (layer[3] > 0) layers.push(layer);
+    if (layer[3] >= 1) break;
+  }
+  return layers.reduceRight(
+    (below, layer) => over(layer, below),
+    rgba(getComputedStyle(document.documentElement).backgroundColor || "white"),
+  );
+}
+
+function luminance([r, g, b]: ReturnType<typeof rgba>) {
+  const channel = (value: number) => {
+    const c = value / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+function contrast(element: Element) {
+  const background = effectiveBackground(element);
+  const text = over(rgba(getComputedStyle(element).color), background);
+  const [light, dark] = [luminance(text), luminance(background)].toSorted((x, y) => y - x);
+  return (light! + 0.05) / (dark! + 0.05);
+}
+
+it.each(["light", "dark"] as const)(
+  "keeps every bucket label and count at 4.5:1 or better in %s mode",
+  async (theme) => {
+    setup(AsyncResult.success(board()));
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    try {
+      await using screen = await render(<CouncilStrip threadRef={threadRef} />);
+      const counts = screen.getByRole("group", { name: "Kanbanana tickets by status" });
+      await expect.element(counts).toBeVisible();
+      const texts = [
+        ...counts.element().querySelectorAll("[data-bucket] > span:not([aria-hidden])"),
+      ];
+      expect(texts).toHaveLength(10);
+      const ratios = texts.map((text) => ({ text: text.textContent, ratio: contrast(text) }));
+      for (const { text, ratio } of ratios) {
+        expect(ratio, `${theme} "${text}" contrast`).toBeGreaterThanOrEqual(4.5);
+      }
+    } finally {
+      document.documentElement.classList.remove("dark");
+    }
+  },
+);

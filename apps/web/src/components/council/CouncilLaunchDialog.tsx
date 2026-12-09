@@ -53,6 +53,8 @@ import {
 } from "./councilLaunch";
 
 const EMPTY_PROVIDERS: ReadonlyArray<ServerProvider> = [];
+/** Below `sm` each label sits above its control; from `sm` up they share a row. */
+const ROW_LABEL_CLASS = "text-muted-foreground not-first:mt-2 sm:not-first:mt-0";
 
 export function CouncilLaunchDialogHost() {
   const target = useAtomValue(councilLaunchTargetAtom);
@@ -213,8 +215,8 @@ function CouncilLaunchDialog({ target }: { readonly target: CouncilLaunchTarget 
                 if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void start();
               }}
             />
-            <div className="grid grid-cols-[6rem_1fr] items-center gap-x-3 gap-y-2 text-sm">
-              <span className="text-muted-foreground">
+            <div className="grid grid-cols-1 gap-x-3 gap-y-1 text-sm sm:grid-cols-[6rem_minmax(0,1fr)] sm:items-center sm:gap-y-2">
+              <span className={ROW_LABEL_CLASS}>
                 <T>Workflow</T>
               </span>
               <Select
@@ -224,7 +226,7 @@ function CouncilLaunchDialog({ target }: { readonly target: CouncilLaunchTarget 
                   setConfig((current) => ({ ...current, workflow: value as CouncilWorkflow }));
                 }}
               >
-                <SelectTrigger size="sm" aria-label={gt("Workflow")}>
+                <SelectTrigger size="sm" className="min-w-0" aria-label={gt("Workflow")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>
@@ -235,7 +237,7 @@ function CouncilLaunchDialog({ target }: { readonly target: CouncilLaunchTarget 
                   ))}
                 </SelectPopup>
               </Select>
-              <span className="text-muted-foreground">
+              <span className={ROW_LABEL_CLASS}>
                 <T>Lead</T>
               </span>
               <SeatPicker
@@ -261,8 +263,8 @@ function CouncilLaunchDialog({ target }: { readonly target: CouncilLaunchTarget 
                   }
                 />
               ))}
-              <span />
-              <div>
+              <span aria-hidden className="hidden sm:block" />
+              <div className="mt-1 sm:mt-0">
                 <Button
                   size="xs"
                   variant="ghost"
@@ -347,8 +349,8 @@ function ReviewerRow(props: {
   const gt = useGT();
   return (
     <>
-      <span className="text-muted-foreground">{gt("Reviewer {n}", { n: props.index + 1 })}</span>
-      <div className="flex items-center gap-1">
+      <span className={ROW_LABEL_CLASS}>{gt("Reviewer {n}", { n: props.index + 1 })}</span>
+      <div className="flex min-w-0 items-start gap-1">
         <SeatPicker
           entries={props.entries}
           seat={props.seat}
@@ -385,7 +387,7 @@ function SeatPicker(props: {
       .map((option) => ({ entry: candidate, model: option })),
   );
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-1">
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
       <Select
         value={seatKey(seat)}
         onValueChange={(value) => {
@@ -402,7 +404,7 @@ function SeatPicker(props: {
           });
         }}
       >
-        <SelectTrigger size="sm" className="min-w-0 flex-1" aria-label={props.label}>
+        <SelectTrigger size="sm" className="min-w-0 grow basis-48" aria-label={props.label}>
           <SelectValue>
             {() => (
               <span className="flex min-w-0 items-center gap-1.5">

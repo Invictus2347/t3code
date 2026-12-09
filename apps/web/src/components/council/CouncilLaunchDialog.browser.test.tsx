@@ -11,6 +11,8 @@ import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
+
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { render } from "../../../test/render";
 
@@ -140,4 +142,44 @@ it("launches the factory workflow with YOLO on when every seat is available", as
   expect(request.input.message.text).toBe(
     "$wayfinder-council workflow=factory yolo=true reviewers=claudeAgent:claude-opus-5-5@medium,antigravity:gemini-4-neon@medium,codex-lean:gpt-6.2-astra@medium\n\nShip the factory",
   );
+});
+
+it.each(
+  [1440, 375, 320].flatMap((width) => [
+    { width, halted: true, label: "halted" },
+    { width, halted: false, label: "ready" },
+  ]),
+)("keeps every control inside the dialog at $width px, $label", async ({ width, halted }) => {
+  await page.viewport(width, 900);
+  try {
+    state.providers = halted
+      ? [claude, provider("codex-lean", "codex", [model("gpt-6.2-astra", ["low"])])]
+      : [claude, antigravity, provider("codex-lean", "codex", [model("gpt-6.2-astra", EFFORTS)])];
+    await using _screen = await renderDialog();
+    await userEvent.fill(page.getByRole("textbox", { name: "Problem" }), "Plan the release");
+    if (halted) await expect.element(page.getByRole("alert")).toBeVisible();
+    else await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+
+    const dialog = page.getByRole("dialog").element() as HTMLElement;
+    const box = dialog.getBoundingClientRect();
+    expect(box.right).toBeLessThanOrEqual(width + 1);
+    expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+    const controls = [
+      ...dialog.querySelectorAll<HTMLElement>(
+        'button, select, input, textarea, [role="combobox"], [role="switch"]',
+      ),
+    ].filter((control) => control.getClientRects().length > 0);
+    expect(controls.length).toBeGreaterThan(8);
+    const outside = controls.flatMap((control) => {
+      const rect = control.getBoundingClientRect();
+      const name = control.getAttribute("aria-label") ?? control.textContent ?? "";
+      return rect.right > box.right + 1 || rect.left < box.left - 1
+        ? [{ name, left: rect.left, right: rect.right }]
+        : [];
+    });
+    expect(outside, `controls outside a ${box.left}-${box.right} dialog`).toEqual([]);
+  } finally {
+    await page.viewport(1280, 800);
+  }
 });

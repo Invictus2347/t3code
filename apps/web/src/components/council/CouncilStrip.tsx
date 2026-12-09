@@ -190,7 +190,7 @@ function BoardCounts({ counts }: { readonly counts: FactoryKanbananaBoard["count
           <span
             className={cn(
               "font-mono tabular-nums",
-              bucket.id === "blocked" && bucket.count > 0 ? "text-destructive" : "",
+              bucket.id === "blocked" && bucket.count > 0 ? "text-destructive-foreground" : "",
             )}
           >
             {bucket.count}
