@@ -13,3 +13,12 @@ export const factoryKanbananaBoard = createEnvironmentQueryAtomFamily(connection
   execute: (input: EnvironmentRpcInput<typeof WS_METHODS.factoryKanbananaBoard>) =>
     requestGuarded(WS_METHODS.factoryKanbananaBoard, input),
 });
+
+// Reads one session's handoff draft from the server; nothing here writes it.
+export const factoryReadHandoffDraft = createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:factory:read-handoff-draft",
+  staleTimeMs: 15_000,
+  idleTtlMs: 5 * 60_000,
+  execute: (input: EnvironmentRpcInput<typeof WS_METHODS.factoryReadHandoffDraft>) =>
+    requestGuarded(WS_METHODS.factoryReadHandoffDraft, input),
+});
