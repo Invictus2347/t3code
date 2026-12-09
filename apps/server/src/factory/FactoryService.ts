@@ -44,6 +44,7 @@ class KanbananaRequestError extends Schema.TaggedError<KanbananaRequestError>()(
       "http-status",
       "invalid-response",
       "unknown-project",
+      "invalid-url",
     ]),
     status: Schema.optional(Schema.Number),
     cause: Schema.optional(Schema.Defect()),
@@ -66,6 +67,8 @@ class KanbananaRequestError extends Schema.TaggedError<KanbananaRequestError>()(
         return "Kanbanana returned an unexpected response.";
       case "unknown-project":
         return "No Kanbanana project matches that name.";
+      case "invalid-url":
+        return "KANBANANA_URL must be a plain loopback http origin.";
     }
   }
 }
@@ -104,7 +107,12 @@ const Comment = Schema.Struct({
   createdAt: Schema.String,
   ...Archived,
 });
-const User = Schema.Struct({ id: Schema.String, name: Schema.String, displayName: Schema.String });
+const User = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  displayName: Schema.String,
+  kind: Schema.optionalKey(Schema.Literals(["human", "agent"])),
+});
 const Named = Schema.Struct({ id: Schema.String, name: Schema.String });
 const Health = Schema.Struct({ version: Schema.String, lastSyncId: Schema.Number });
 
@@ -116,6 +124,33 @@ const BUCKET_ORDER: ReadonlyArray<FactoryKanbananaBucket> = [
   "done",
 ];
 const REVIEW_PATTERN = /review/i;
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+const isPort = (port: number) => Number.isInteger(port) && port > 0 && port <= 65_535;
+
+/** The origin of a plain loopback http URL, or null for anything else. */
+function loopbackOrigin(raw: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  const plain =
+    url.protocol === "http:" &&
+    LOOPBACK_HOSTS.has(url.hostname) &&
+    url.port !== "" &&
+    isPort(Number(url.port)) &&
+    url.username === "" &&
+    url.password === "" &&
+    url.search === "" &&
+    url.hash === "" &&
+    !raw.includes("?") &&
+    !raw.includes("#") &&
+    url.pathname === "/";
+  return plain ? url.origin : null;
+}
 
 const offlineBoard = (error: string): FactoryKanbananaBoard => ({
   reachable: false,
@@ -151,22 +186,29 @@ const make = Effect.fn("FactoryService.make")(function* (paths: FactoryPaths) {
       Effect.orElseSucceed(() => undefined),
     );
 
+  // The bearer token goes wherever this points, so anything but a loopback origin fails closed.
+  const configuredOrigin =
+    paths.kanbananaUrl === undefined ? undefined : loopbackOrigin(paths.kanbananaUrl);
+
   const originFor = (config: typeof StoredConfig.Type | undefined) => {
-    if (paths.kanbananaUrl) return paths.kanbananaUrl.replace(/\/+$/, "");
+    if (configuredOrigin === null) {
+      return Effect.fail(new KanbananaRequestError({ reason: "invalid-url" }));
+    }
+    if (configuredOrigin !== undefined) return Effect.succeed(configuredOrigin);
     const port =
-      typeof config?.port === "number" && Number.isInteger(config.port)
+      typeof config?.port === "number" && isPort(config.port)
         ? config.port
         : DEFAULT_KANBANANA_PORT;
-    return `http://127.0.0.1:${port}`;
+    return Effect.succeed(`http://127.0.0.1:${port}`);
   };
 
   const getJson = Effect.fn("FactoryService.getJson")(
     function* <S extends Schema.Top>(url: string, schema: S, headers: Record<string, string>) {
-      const response = yield* http
-        .get(url, { headers })
-        .pipe(
-          Effect.mapError((cause) => new KanbananaRequestError({ reason: "unreachable", cause })),
-        );
+      const response = yield* http.get(url, { headers }).pipe(
+        // A redirect could carry the token to another origin; never follow one.
+        Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+        Effect.mapError((cause) => new KanbananaRequestError({ reason: "unreachable", cause })),
+      );
       if (response.status === 401 || response.status === 403) {
         return yield* new KanbananaRequestError({
           reason: "unauthorized",
@@ -187,7 +229,7 @@ const make = Effect.fn("FactoryService.make")(function* (paths: FactoryPaths) {
   );
 
   const kanbananaHealth = Effect.gen(function* () {
-    const origin = originFor(yield* readConfig);
+    const origin = yield* originFor(yield* readConfig);
     // Health is public: no token and no agent header, so a probe never acts as anyone.
     const health = yield* getJson(`${origin}/api/v1/health`, Health, {});
     return { reachable: true, version: health.version, lastSyncId: health.lastSyncId };
@@ -221,7 +263,7 @@ const make = Effect.fn("FactoryService.make")(function* (paths: FactoryPaths) {
       if (token === undefined) {
         return yield* new KanbananaRequestError({ reason: "token-missing" });
       }
-      const api = `${originFor(config)}/api/v1`;
+      const api = `${yield* originFor(config)}/api/v1`;
       const headers = { authorization: `Bearer ${token}` };
       const rows = yield* Effect.all(
         {
@@ -258,19 +300,61 @@ const make = Effect.fn("FactoryService.make")(function* (paths: FactoryPaths) {
     ) {
       return yield* new FactoryHandoffDraftError({ reason: "invalid-session-id" });
     }
-    const text = yield* fileSystem.readFileString(draftPath).pipe(
+    // Causes carry host paths, so they stay in server logs and off the wire error.
+    const unreadable = (cause: unknown) =>
+      Effect.logWarning("Factory handoff draft could not be read", cause).pipe(
+        Effect.andThen(Effect.fail(new FactoryHandoffDraftError({ reason: "unreadable" }))),
+      );
+    const realPathOrNone = (target: string) =>
+      fileSystem.realPath(target).pipe(
+        Effect.asSome,
+        Effect.catchReason("PlatformError", "NotFound", () =>
+          Effect.succeed(Option.none<string>()),
+        ),
+        Effect.catch(unreadable),
+      );
+    // A symlinked session dir or draft file would otherwise read outside the root.
+    const realRoot = yield* realPathOrNone(sessionsRoot);
+    if (Option.isNone(realRoot)) return null;
+    const realDraft = yield* realPathOrNone(draftPath);
+    if (Option.isNone(realDraft)) return null;
+    if (!realDraft.value.startsWith(realRoot.value + path.sep)) {
+      return yield* new FactoryHandoffDraftError({ reason: "invalid-session-id" });
+    }
+    const text = yield* fileSystem.readFileString(realDraft.value).pipe(
       Effect.asSome,
       Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(Option.none<string>())),
-      Effect.mapError((cause) => new FactoryHandoffDraftError({ reason: "unreadable", cause })),
+      Effect.catch(unreadable),
     );
     if (Option.isNone(text)) return null;
     return yield* decodeHandoffDraft(text.value).pipe(
-      Effect.mapError((cause) => new FactoryHandoffDraftError({ reason: "invalid-draft", cause })),
+      Effect.catch((cause) =>
+        Effect.logWarning("Factory handoff draft is invalid", cause).pipe(
+          Effect.andThen(Effect.fail(new FactoryHandoffDraftError({ reason: "invalid-draft" }))),
+        ),
+      ),
     );
   });
 
   return FactoryService.of({ kanbananaHealth, kanbananaBoard, readHandoffDraft });
 });
+
+const NOT_STARTED_STATE_TYPES = new Set(["backlog", "unstarted", "triage"]);
+
+// Blocked wins over review so a blocked ticket is never counted as ready to review.
+// Canceled and unknown state types have no bucket and are left off the board.
+function bucketFor(
+  state: typeof State.Type,
+  blocked: boolean,
+  review: boolean,
+): FactoryKanbananaBucket | undefined {
+  if (state.type === "completed") return "done";
+  const notStarted = NOT_STARTED_STATE_TYPES.has(state.type);
+  if (notStarted && blocked) return "blocked";
+  if (review && (notStarted || state.type === "started")) return "review";
+  if (state.type === "started") return "active";
+  return notStarted ? "backlog" : undefined;
+}
 
 interface BoardRows {
   readonly teams: ReadonlyArray<typeof Team.Type>;
@@ -316,13 +400,23 @@ function summarizeBoard(rows: BoardRows, project: string | undefined) {
     list.push(blocker.identifier);
     blockersByIssueId.set(relation.relatedIssueId, list);
   }
+  // The panel shows agent evidence; a later human reply must not hide it.
+  const latestAgentCommentByIssueId = new Map<string, typeof Comment.Type>();
   const latestCommentByIssueId = new Map<string, typeof Comment.Type>();
+  const keepNewest = (
+    byIssueId: Map<string, typeof Comment.Type>,
+    comment: typeof Comment.Type,
+  ) => {
+    const current = byIssueId.get(comment.issueId);
+    if (current === undefined || comment.createdAt > current.createdAt) {
+      byIssueId.set(comment.issueId, comment);
+    }
+  };
   for (const comment of rows.comments) {
     if (comment.archivedAt) continue;
-    const current = latestCommentByIssueId.get(comment.issueId);
-    if (current === undefined || comment.createdAt > current.createdAt) {
-      latestCommentByIssueId.set(comment.issueId, comment);
-    }
+    keepNewest(latestCommentByIssueId, comment);
+    const author = comment.userId === null ? undefined : userById.get(comment.userId);
+    if (author?.kind === "agent") keepNewest(latestAgentCommentByIssueId, comment);
   }
   const userName = (userId: string | null) => {
     const user = userId === null ? undefined : userById.get(userId);
@@ -333,20 +427,17 @@ function summarizeBoard(rows: BoardRows, project: string | undefined) {
   const summaries: Array<FactoryKanbananaIssueSummary> = [];
   for (const issue of issues) {
     const state = stateById.get(issue.stateId);
-    if (state === undefined || state.type === "canceled") continue;
+    if (state === undefined) continue;
     const blockerIdentifiers = blockersByIssueId.get(issue.id) ?? [];
-    const bucket: FactoryKanbananaBucket =
-      state.type === "completed"
-        ? "done"
-        : REVIEW_PATTERN.test(state.name) || issue.labelIds.some((id) => reviewLabelIds.has(id))
-          ? "review"
-          : state.type === "started"
-            ? "active"
-            : blockerIdentifiers.length > 0
-              ? "blocked"
-              : "backlog";
+    const bucket = bucketFor(
+      state,
+      blockerIdentifiers.length > 0,
+      REVIEW_PATTERN.test(state.name) || issue.labelIds.some((id) => reviewLabelIds.has(id)),
+    );
+    if (bucket === undefined) continue;
     counts[bucket] += 1;
-    const comment = latestCommentByIssueId.get(issue.id);
+    const comment =
+      latestAgentCommentByIssueId.get(issue.id) ?? latestCommentByIssueId.get(issue.id);
     summaries.push({
       id: issue.id,
       identifier: issue.identifier,
@@ -389,13 +480,13 @@ function summarizeBoard(rows: BoardRows, project: string | undefined) {
   } satisfies FactoryKanbananaBoard);
 }
 
+// Test seam: temp dirs and a fake Kanbanana. Production always uses `layer`.
 export const layerWith = (paths: FactoryPaths) =>
   Layer.effect(FactoryService, make(paths)).pipe(Layer.provide(FetchHttpClient.layer));
 
 const factoryEnvironment = Config.all({
   kanbananaDataDir: Config.String("KANBANANA_DATA_DIR").pipe(Config.option),
   kanbananaUrl: Config.String("KANBANANA_URL").pipe(Config.option),
-  sessionsRoot: Config.String("T3_FACTORY_SESSIONS_DIR").pipe(Config.option),
 });
 
 export const layer = Layer.unwrap(
@@ -418,7 +509,7 @@ export const layer = Layer.unwrap(
           ? path.join(home, "Library", "Application Support", "Kanbanana")
           : path.join(home, ".local", "share", "Kanbanana")),
       kanbananaUrl: nonBlank(env.kanbananaUrl),
-      sessionsRoot: nonBlank(env.sessionsRoot) ?? path.join(home, ".council", "sessions"),
+      sessionsRoot: path.join(home, ".council", "sessions"),
     });
   }),
 );

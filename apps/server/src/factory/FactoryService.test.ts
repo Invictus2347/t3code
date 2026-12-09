@@ -1,3 +1,6 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- A second real server for redirect origins.
+import * as NodeHttp from "node:http";
+
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -43,6 +46,7 @@ const BOARD_ROWS: Record<string, unknown> = {
     issue("i-7", "KAN-7", "s-canceled", { projectId: "p-factory" }),
     issue("i-8", "KAN-8", "s-backlog", { projectId: "p-factory", labelIds: ["l-review"] }),
     issue("i-9", "KAN-9", "s-todo", { projectId: "p-other" }),
+    issue("i-10", "KAN-10", "s-todo", { projectId: "p-factory", labelIds: ["l-review"] }),
   ],
   "/api/v1/relations": [
     // KAN-4 (open) blocks KAN-2; KAN-1 (done) blocks KAN-3; an archived relation blocks KAN-6.
@@ -50,11 +54,17 @@ const BOARD_ROWS: Record<string, unknown> = {
     { issueId: "i-1", relatedIssueId: "i-3", type: "blocks", archivedAt: null },
     { issueId: "i-4", relatedIssueId: "i-6", type: "blocks", archivedAt: ts(1) },
     { issueId: "i-9", relatedIssueId: "i-6", type: "related", archivedAt: null },
+    // KAN-10 carries a review label but is still blocked, so blocked wins.
+    { issueId: "i-4", relatedIssueId: "i-10", type: "blocks", archivedAt: null },
   ],
   "/api/v1/comments": [
     comment("i-4", "u-human", "Started on the proxy.", ts(1)),
     comment("i-4", "u-agent", "Tests pass locally.", ts(5)),
     comment("i-4", "u-agent", "Older note.", ts(3)),
+    // A later human reply must not hide the agent's evidence.
+    comment("i-4", "u-human", "Thanks!", ts(7)),
+    // With no agent comment, the newest comment of any author is shown.
+    comment("i-5", "u-human", "Please look at this.", ts(2)),
   ],
   "/api/v1/users": [
     { id: "u-agent", name: "builder", displayName: "Builder Agent", kind: "agent" },
@@ -88,9 +98,12 @@ function comment(issueId: string, userId: string, body: string, createdAt: strin
 
 type Route = (url: string) => HttpServerResponse.HttpServerResponse;
 
-const fakeKanbanana = Effect.fn("fakeKanbanana")(function* (route: Route) {
+const fakeKanbanana = Effect.fn("fakeKanbanana")(function* (
+  route: Route,
+  ownServer?: HttpServer.HttpServer["Service"],
+) {
   const seen: Array<SeenRequest> = [];
-  const server = yield* HttpServer.HttpServer;
+  const server = ownServer ?? (yield* HttpServer.HttpServer);
   yield* server.serve(
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
@@ -254,7 +267,7 @@ describe("FactoryService", () => {
         assert.strictEqual(board.teamName, "Kanbanana");
         assert.deepStrictEqual(board.counts, {
           backlog: 2,
-          blocked: 1,
+          blocked: 2,
           active: 1,
           review: 2,
           done: 1,
@@ -270,6 +283,7 @@ describe("FactoryService", () => {
             ["KAN-5", "review", []],
             ["KAN-8", "review", []],
             ["KAN-2", "blocked", ["KAN-4"]],
+            ["KAN-10", "blocked", ["KAN-4"]],
             ["KAN-3", "backlog", []],
             ["KAN-6", "backlog", []],
             ["KAN-1", "done", []],
@@ -281,6 +295,11 @@ describe("FactoryService", () => {
           authorName: "Builder Agent",
           body: "Tests pass locally.",
           createdAt: ts(5),
+        });
+        assert.deepStrictEqual(board.issues[1]?.latestComment, {
+          authorName: "hayden",
+          body: "Please look at this.",
+          createdAt: ts(2),
         });
         assert.isTrue(
           kanbanana.seen.every(
@@ -331,6 +350,152 @@ describe("FactoryService", () => {
         assert.deepStrictEqual(kanbanana.seen, []);
       }),
     ).pipe(Effect.provide([NodeHttpServer.layerTest, NodeServices.layer])),
+  );
+
+  it.effect("health and board refuse a KANBANANA_URL that is not a plain loopback origin", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { dataDir, sessionsRoot, fileSystem, path } = yield* tempDirs;
+        yield* fileSystem.writeFileString(
+          path.join(dataDir, "config.json"),
+          JSON.stringify({ token: TOKEN }),
+        );
+        const kanbanana = yield* fakeKanbanana(kanbananaRoute);
+        const hostPort = kanbanana.url.slice("http://".length);
+        const refused = [
+          "http://kanbanana.example.com:4477",
+          "http://10.0.0.5:4477",
+          `https://${hostPort}`,
+          `ftp://${hostPort}`,
+          `http://user:pass@${hostPort}`,
+          `http://${hostPort}/?next=1`,
+          `http://${hostPort}/#frag`,
+          `http://${hostPort}/api`,
+          "http://127.0.0.1",
+          "not a url",
+        ];
+
+        for (const kanbananaUrl of refused) {
+          const paths = { kanbananaDataDir: dataDir, kanbananaUrl, sessionsRoot };
+          const health = yield* withService(paths, (service) => service.kanbananaHealth);
+          const board = yield* withService(paths, (service) => service.kanbananaBoard({}));
+          assert.isFalse(health.reachable, kanbananaUrl);
+          assert.isFalse(board.reachable, kanbananaUrl);
+          assert.strictEqual(board.error, "KANBANANA_URL must be a plain loopback http origin.");
+        }
+        assert.deepStrictEqual(kanbanana.seen, []);
+
+        for (const kanbananaUrl of [kanbanana.url, `http://localhost:${hostPort.split(":")[1]}/`]) {
+          const health = yield* withService(
+            { kanbananaDataDir: dataDir, kanbananaUrl, sessionsRoot },
+            (service) => service.kanbananaHealth,
+          );
+          assert.isTrue(health.reachable, kanbananaUrl);
+        }
+      }),
+    ).pipe(Effect.provide([NodeHttpServer.layerTest, NodeServices.layer])),
+  );
+
+  it.effect("board and health never follow a redirect, same-origin or cross-origin", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { dataDir, sessionsRoot, fileSystem, path } = yield* tempDirs;
+        yield* fileSystem.writeFileString(
+          path.join(dataDir, "config.json"),
+          JSON.stringify({ token: TOKEN }),
+        );
+        const elsewhere = yield* fakeKanbanana(kanbananaRoute);
+        // The test server layer has one server, so each redirecting origin gets its own.
+        const redirectTo = (target: (url: string) => string) =>
+          Effect.gen(function* () {
+            const server = yield* NodeHttpServer.make(() => NodeHttp.createServer(), {
+              host: "127.0.0.1",
+              port: 0,
+            });
+            return yield* fakeKanbanana(
+              (url) =>
+                HttpServerResponse.empty({ status: 307, headers: { location: target(url) } }),
+              server,
+            );
+          });
+        const crossOrigin = yield* redirectTo((url) => `${elsewhere.url}${url}`);
+        const sameOrigin = yield* redirectTo(
+          (url) => `${url}${url.includes("?") ? "&" : "?"}again`,
+        );
+
+        for (const kanbanana of [crossOrigin, sameOrigin]) {
+          const paths = { kanbananaDataDir: dataDir, kanbananaUrl: kanbanana.url, sessionsRoot };
+          const health = yield* withService(paths, (service) => service.kanbananaHealth);
+          const board = yield* withService(paths, (service) => service.kanbananaBoard({}));
+          assert.isFalse(health.reachable);
+          assert.isFalse(board.reachable);
+          assert.notInclude(JSON.stringify(board), TOKEN);
+          // Each request was answered with a redirect once and never retried at the target.
+          assert.isTrue(kanbanana.seen.every((request) => !request.url.includes("again")));
+        }
+        assert.deepStrictEqual(elsewhere.seen, []);
+      }),
+    ).pipe(Effect.provide([NodeHttpServer.layerTest, NodeServices.layer])),
+  );
+
+  it.effect("readHandoffDraft refuses symlinks that escape the sessions root", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { root, dataDir, sessionsRoot, fileSystem, path } = yield* tempDirs;
+        const outside = path.join(root, "outside");
+        yield* fileSystem.makeDirectory(outside);
+        yield* fileSystem.writeFileString(
+          path.join(outside, "handoff-draft.json"),
+          JSON.stringify({ schemaVersion: 1, session: "x", createdAt: "now", tickets: [] }),
+        );
+        // A session directory that is itself a symlink to somewhere else.
+        yield* fileSystem.symlink(outside, path.join(sessionsRoot, "linkdir"));
+        // A real session directory whose draft file is a symlink out of the root.
+        yield* fileSystem.makeDirectory(path.join(sessionsRoot, "linkfile"));
+        yield* fileSystem.symlink(
+          path.join(outside, "handoff-draft.json"),
+          path.join(sessionsRoot, "linkfile", "handoff-draft.json"),
+        );
+        const paths = { kanbananaDataDir: dataDir, kanbananaUrl: undefined, sessionsRoot };
+
+        for (const sessionId of ["linkdir", "linkfile"]) {
+          const error = yield* withService(paths, (service) =>
+            service.readHandoffDraft({ sessionId }),
+          ).pipe(Effect.flip);
+          assert.strictEqual(error.reason, "invalid-session-id", sessionId);
+        }
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("readHandoffDraft errors carry no cause or host path", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { dataDir, sessionsRoot, fileSystem, path } = yield* tempDirs;
+        // A directory where the draft file should be makes the read fail.
+        yield* fileSystem.makeDirectory(path.join(sessionsRoot, "S-dir", "handoff-draft.json"), {
+          recursive: true,
+        });
+        yield* fileSystem.makeDirectory(path.join(sessionsRoot, "S-bad"));
+        yield* fileSystem.writeFileString(
+          path.join(sessionsRoot, "S-bad", "handoff-draft.json"),
+          "{ not json",
+        );
+        const paths = { kanbananaDataDir: dataDir, kanbananaUrl: undefined, sessionsRoot };
+
+        for (const [sessionId, reason] of [
+          ["S-dir", "unreadable"],
+          ["S-bad", "invalid-draft"],
+        ] as const) {
+          const error = yield* withService(paths, (service) =>
+            service.readHandoffDraft({ sessionId }),
+          ).pipe(Effect.flip);
+          assert.strictEqual(error.reason, reason);
+          assert.notProperty(error, "cause");
+          assert.notInclude(JSON.stringify(error), sessionsRoot);
+        }
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("readHandoffDraft returns null when missing and the parsed draft when present", () =>

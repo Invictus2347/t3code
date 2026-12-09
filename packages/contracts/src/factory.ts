@@ -94,11 +94,11 @@ export const FactoryHandoffDraft = Schema.Struct({
 });
 export type FactoryHandoffDraft = typeof FactoryHandoffDraft.Type;
 
+// Crosses the wire: only a fixed reason, never a cause, which would carry host paths.
 export class FactoryHandoffDraftError extends Schema.TaggedError<FactoryHandoffDraftError>()(
   "FactoryHandoffDraftError",
   {
     reason: Schema.Literals(["invalid-session-id", "unreadable", "invalid-draft"]),
-    cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
