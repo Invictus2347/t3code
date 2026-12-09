@@ -5616,6 +5616,7 @@
   "f20feca4e6056b6f": "Integration",
   "a82ba86bd6f49140": "No session is loaded. Enter a session id and load its draft.",
   "9ba3eae46cf4f9b8": "The session's handoff draft could not be loaded.",
+  "6e2f02a8be6b2738": "无法信任此交接草稿：它指向另一个会话或包含不安全的工单键。未发送任何内容。",
   "5afcb2fba1bcc9a0": "The handoff draft has no tickets.",
   "972ad33acd02ac5b": "Could not send the confirmation.",
   "1660e8544c217f31": "Session id, such as {example}",

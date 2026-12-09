@@ -35,12 +35,17 @@ export type KanbananaPanelState =
   | { readonly kind: "empty" }
   | { readonly kind: "populated"; readonly board: FactoryKanbananaBoard };
 
-/** An unreachable board reads as an error: the panel never shows the server's reason. */
+/**
+ * An unreachable board reads as an error: the panel never shows the server's reason. A failed
+ * refresh is an error too, even though the query still holds the last board: stale rows would
+ * read as live.
+ */
 export function kanbananaPanelState(
   board: FactoryKanbananaBoard | null,
   failed: boolean,
 ): KanbananaPanelState {
-  if (board === null) return failed ? { kind: "error" } : { kind: "loading" };
+  if (failed) return { kind: "error" };
+  if (board === null) return { kind: "loading" };
   if (!board.reachable) return { kind: "error" };
   if (board.issues.length === 0) return { kind: "empty" };
   return { kind: "populated", board };

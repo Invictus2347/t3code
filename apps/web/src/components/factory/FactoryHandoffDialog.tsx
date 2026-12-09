@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type {
   FactoryHandoffDraft,
   FactoryHandoffDraftTicket,
@@ -38,6 +37,7 @@ import {
   type FactorySeatRole,
   githubTargets,
   handoffConfirmationMessage,
+  handoffDraftProblem,
   isFactorySessionId,
   sessionIdFromText,
   unavailableLineupSeats,
@@ -48,6 +48,11 @@ const KANBANANA_DEFAULT_URL = "http://127.0.0.1:4477";
 const CHIP_CLASS =
   "inline-flex max-w-full min-w-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border px-2 py-0.5 text-xs";
 const SECTION_TITLE_CLASS = "text-xs font-semibold text-muted-foreground";
+/**
+ * The shared button eases its press. Set on a plain wrapper because Button owns its own classes;
+ * reduced motion drops the press to an instant change.
+ */
+const BUTTON_MOTION_CLASS = "motion-reduce:[&_button]:duration-0";
 
 export function FactoryHandoffDialogHost() {
   const target = useAtomValue(factoryHandoffTargetAtom);
@@ -87,6 +92,8 @@ function FactoryHandoffDialog({ target }: { readonly target: FactoryHandoffTarge
   );
   const unavailable = unavailableLineupSeats(entries);
   const draft = query.data;
+  const validation = draft === null ? null : handoffDraftProblem(draft, sessionId);
+  const tampered = validation === "session-mismatch" || validation === "unsafe-ticket-key";
   const roleLabel: Record<FactorySeatRole, string> = {
     pm: gt("PM / Orch"),
     builder: gt("Builder"),
@@ -106,9 +113,13 @@ function FactoryHandoffDialog({ target }: { readonly target: FactoryHandoffTarge
       ? gt("No session is loaded. Enter a session id and load its draft.")
       : draft === null && query.error !== null
         ? gt("The session's handoff draft could not be loaded.")
-        : draft !== null && draft.tickets.length === 0
-          ? gt("The handoff draft has no tickets.")
-          : null;
+        : tampered
+          ? gt(
+              "The handoff draft can't be trusted: it names another session or an unsafe ticket key. Nothing was sent.",
+            )
+          : validation === "no-tickets"
+            ? gt("The handoff draft has no tickets.")
+            : null;
   const halted = unavailable.length > 0 || draftProblem !== null || lead === null;
   const canConfirm = !confirming && !halted && draft !== null;
 
@@ -125,6 +136,8 @@ function FactoryHandoffDialog({ target }: { readonly target: FactoryHandoffTarge
 
   const confirm = async () => {
     if (!canConfirm || lead === null || draft === null) return;
+    const text = handoffConfirmationMessage(sessionId, draft);
+    if (text === null) return;
     setConfirming(true);
     setError(null);
     const result = await startTurn({
@@ -135,7 +148,7 @@ function FactoryHandoffDialog({ target }: { readonly target: FactoryHandoffTarge
           messageId: newMessageId(),
           role: "user",
           attachments: [],
-          text: handoffConfirmationMessage(draft),
+          text,
         },
         runtimeMode: lead.runtimeMode,
         interactionMode: lead.interactionMode,
@@ -143,8 +156,8 @@ function FactoryHandoffDialog({ target }: { readonly target: FactoryHandoffTarge
       },
     });
     if (result._tag === "Failure") {
-      const failure = squashAtomCommandFailure(result);
-      setError(failure instanceof Error ? failure.message : gt("Could not send the confirmation."));
+      // The failure can carry host paths or tokens; the lead thread keeps the details.
+      setError(gt("Could not send the confirmation."));
       setConfirming(false);
       return;
     }
@@ -182,7 +195,7 @@ function FactoryHandoffDialog({ target }: { readonly target: FactoryHandoffTarge
               <label htmlFor={inputId} className={SECTION_TITLE_CLASS}>
                 <T>Session</T>
               </label>
-              <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
+              <div className={cn("flex min-w-0 flex-col gap-2 sm:flex-row", BUTTON_MOTION_CLASS)}>
                 <Input
                   id={inputId}
                   size="sm"
@@ -207,7 +220,7 @@ function FactoryHandoffDialog({ target }: { readonly target: FactoryHandoffTarge
                 </p>
               ) : null}
             </form>
-            {draft !== null ? <DraftSummary draft={draft} /> : null}
+            {draft !== null && !tampered ? <DraftSummary draft={draft} /> : null}
             {draft === null && sessionId !== "" && query.error === null ? (
               <p aria-busy="true" className="text-xs text-muted-foreground">
                 <T>Loading the handoff draft…</T>
@@ -285,12 +298,15 @@ function FactoryHandoffDialog({ target }: { readonly target: FactoryHandoffTarge
           </div>
         </DialogPanel>
         <DialogFooter>
-          <Button variant="ghost" disabled={confirming} onClick={closeFactoryHandoffDialog}>
-            <T>Cancel</T>
-          </Button>
-          <Button disabled={!canConfirm} onClick={() => void confirm()}>
-            {confirming ? <T>Sending…</T> : <T>Publish & launch eligible</T>}
-          </Button>
+          {/* display: contents keeps the footer's own button layout. */}
+          <div className={cn("contents", BUTTON_MOTION_CLASS)}>
+            <Button variant="ghost" disabled={confirming} onClick={closeFactoryHandoffDialog}>
+              <T>Cancel</T>
+            </Button>
+            <Button disabled={!canConfirm} onClick={() => void confirm()}>
+              {confirming ? <T>Sending…</T> : <T>Publish & launch eligible</T>}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

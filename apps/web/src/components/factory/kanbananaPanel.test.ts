@@ -17,7 +17,12 @@ describe("kanbananaPanelState", () => {
     expect(kanbananaPanelState(null, true).kind).toBe("error");
     expect(kanbananaPanelState(testBoard({ reachable: false }), false).kind).toBe("error");
     expect(kanbananaPanelState(testBoard({ issues: [] }), false).kind).toBe("empty");
-    expect(kanbananaPanelState(testBoard(), true).kind).toBe("populated");
+    expect(kanbananaPanelState(testBoard(), false).kind).toBe("populated");
+  });
+
+  it("reads a failed refresh as an error even while an older board is kept", () => {
+    expect(kanbananaPanelState(testBoard(), true).kind).toBe("error");
+    expect(kanbananaPanelState(testBoard({ issues: [] }), true).kind).toBe("error");
   });
 });
 

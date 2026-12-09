@@ -5590,6 +5590,7 @@
   "f20feca4e6056b6f": "Integration",
   "a82ba86bd6f49140": "No session is loaded. Enter a session id and load its draft.",
   "9ba3eae46cf4f9b8": "The session's handoff draft could not be loaded.",
+  "6e2f02a8be6b2738": "인계 초안을 신뢰할 수 없습니다. 다른 세션 또는 안전하지 않은 티켓 키가 지정되어 있습니다. 아무것도 전송되지 않았습니다.",
   "5afcb2fba1bcc9a0": "The handoff draft has no tickets.",
   "972ad33acd02ac5b": "Could not send the confirmation.",
   "1660e8544c217f31": "Session id, such as {example}",

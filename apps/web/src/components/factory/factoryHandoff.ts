@@ -47,10 +47,10 @@ export interface FactoryLineupSeat {
 }
 
 /**
- * The approved build lineup (build-lineup-a3): ticket PM and verifier on the tool-using tier,
- * builder and integration on the frontier tier, critic on a different frontier model than the
- * builder. The draft names its lineup file but the server does not read it, so the dialog checks
- * these seats against the live catalog and never swaps one.
+ * The frozen build lineup (build-lineup-a3): ticket PM on the tool-using tier, builder and
+ * integration on the frontier tier, critic on the frontier alternate, verifier on the fast tier.
+ * The draft names its lineup file but the server does not read it, so the dialog checks these
+ * seats against the live catalog and never swaps one.
  */
 export const FACTORY_BUILD_LINEUP: ReadonlyArray<FactoryLineupSeat> = [
   {
@@ -67,7 +67,7 @@ export const FACTORY_BUILD_LINEUP: ReadonlyArray<FactoryLineupSeat> = [
   },
   {
     role: "verifier",
-    seat: { instanceId: "antigravity", model: "gemini-pro-orchestrator-neon", effort: "high" },
+    seat: { instanceId: "codex-lean", model: "gpt-6.2-astra", effort: "medium" },
   },
   {
     role: "integration",
@@ -99,13 +99,46 @@ export function githubTargets(draft: FactoryHandoffDraft): ReadonlyArray<string>
   return [...new Set(names)].map((name) => `${FACTORY_GITHUB_OWNER}/${name}`);
 }
 
-/** The lead's handoff step waits for this explicit yes before it publishes anything. */
-export function handoffConfirmationMessage(draft: FactoryHandoffDraft): string {
+/** Draft keys and blocker references name ticket folders: one safe segment, nothing else. */
+const DRAFT_KEY_PATTERN = /^[A-Za-z0-9._-]+$/;
+
+export type HandoffDraftProblem = "session-mismatch" | "unsafe-ticket-key" | "no-tickets";
+
+/**
+ * Why a loaded draft cannot be confirmed, or null. The draft file is untrusted: it must name the
+ * session that was asked for, and every key the confirmation repeats must be a plain slug.
+ */
+export function handoffDraftProblem(
+  draft: FactoryHandoffDraft,
+  requestedSessionId: string,
+): HandoffDraftProblem | null {
+  if (!isFactorySessionId(requestedSessionId) || draft.session !== requestedSessionId) {
+    return "session-mismatch";
+  }
+  const unsafe = draft.tickets.some(
+    (ticket) =>
+      !DRAFT_KEY_PATTERN.test(ticket.draftKey) ||
+      ticket.blockedBy.some((key) => !DRAFT_KEY_PATTERN.test(key)),
+  );
+  if (unsafe) return "unsafe-ticket-key";
+  if (draft.tickets.length === 0) return "no-tickets";
+  return null;
+}
+
+/**
+ * The lead's handoff step waits for this explicit yes before it publishes anything. Built only from
+ * the requested session id, a count and validated keys; null when the draft fails validation.
+ */
+export function handoffConfirmationMessage(
+  requestedSessionId: string,
+  draft: FactoryHandoffDraft,
+): string | null {
+  if (handoffDraftProblem(draft, requestedSessionId) !== null) return null;
   const eligible = draft.tickets
     .filter((ticket) => ticket.eligible)
     .map((ticket) => ticket.draftKey);
   return [
-    `$wayfinder-council workflow=handoff session=${draft.session} confirm=yes`,
+    `$wayfinder-council workflow=handoff session=${requestedSessionId} confirm=yes`,
     "",
     `Confirmed: publish ${draft.tickets.length} draft tickets to Kanbanana and launch the eligible ones (${eligible.join(", ") || "none"}).`,
   ].join("\n");

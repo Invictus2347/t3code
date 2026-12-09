@@ -1,5 +1,7 @@
+import { useAtomRefresh } from "@effect/atom-react";
 import { EnvironmentId, type FactoryKanbananaBoard, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -42,6 +44,16 @@ function resetState() {
     { environmentId: env, id: "kan-8-pm", title: "Build · KAN-8 · ticket-pm · S-1" },
   ];
   setBoard(AsyncResult.success(testBoard()));
+}
+
+/** Stands in for a background refetch of the board, outside the panel. */
+function RefreshBoard() {
+  const refresh = useAtomRefresh(state.boardAtom as Atom.Atom<unknown>);
+  return (
+    <button type="button" onClick={refresh}>
+      Refresh board
+    </button>
+  );
 }
 
 function sized(width: number) {
@@ -171,6 +183,44 @@ describe("KanbananaRightPanel", () => {
     },
   );
 
+  it("drops stale rows for the offline alert when a refresh fails", async () => {
+    resetState();
+    await using screen = await render(
+      <>
+        <RefreshBoard />
+        <KanbananaRightPanel threadRef={threadRef} />
+      </>,
+    );
+    await expect.element(screen.getByRole("status")).toHaveAttribute("data-state", "ready");
+    state.result = AsyncResult.failure(Cause.fail(new Error("socket closed at /Users/x/secret")), {
+      previousSuccess: Option.some(AsyncResult.success(testBoard())),
+    });
+    await screen.getByRole("button", { name: "Refresh board" }).click();
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await expect.element(screen.getByRole("status")).toHaveAttribute("data-state", "offline");
+    expect(screen.container.querySelectorAll("[data-ticket]")).toHaveLength(0);
+    expect(screen.getByRole("alert").element().textContent).not.toMatch(/socket|\/Users/);
+
+    state.result = AsyncResult.success(testBoard());
+    await screen.getByRole("button", { name: "Retry" }).click();
+    await expect.element(screen.getByRole("status")).toHaveAttribute("data-state", "ready");
+    await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps the heading whole beside a very long team name at 320px", async () => {
+    resetState();
+    setBoard(AsyncResult.success(testBoard({ teamName: "T".repeat(245) })));
+    const container = sized(320);
+    await using screen = await render(<KanbananaRightPanel threadRef={threadRef} />, {
+      container,
+    });
+    const heading = screen.getByRole("heading", { name: "Kanbanana" }).element() as HTMLElement;
+    await expect.element(screen.getByRole("status")).toBeVisible();
+    expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth);
+    expect(heading.getBoundingClientRect().width).toBeGreaterThan(50);
+    expectContained(container);
+  });
+
   it("shows a solid 2px inset focus ring on keyboard focus", async () => {
     resetState();
     await using screen = await render(<KanbananaRightPanel threadRef={threadRef} />);
@@ -202,6 +252,19 @@ describe("KanbananaRightPanel", () => {
         expect(style.transitionDuration).toBe("0s");
         expect(style.transform).toBe("none");
       }
+    });
+  });
+
+  it("drops the Retry button's transition to zero under reduced motion", async () => {
+    resetState();
+    setBoard(AsyncResult.success(testBoard({ reachable: false })));
+    await withReducedMotion(async () => {
+      await using screen = await render(<KanbananaRightPanel threadRef={threadRef} />);
+      const retry = screen.getByRole("button", { name: "Retry" });
+      await expect.element(retry).toBeVisible();
+      const style = getComputedStyle(retry.element());
+      expect(style.transitionDuration).toBe("0s");
+      expect(style.transform).toBe("none");
     });
   });
 

@@ -56,6 +56,7 @@ export function lineupProviders(): ReadonlyArray<ServerProvider> {
       testModel("claude-opus-5-5", ["low", "medium", "high"]),
       testModel("claude-fable-5-2", ["low", "medium", "high"]),
     ]),
+    testProvider("codex-lean", [testModel("gpt-6.2-astra", ["low", "medium", "high"])]),
   ];
 }
 

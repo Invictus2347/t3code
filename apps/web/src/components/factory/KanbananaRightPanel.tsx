@@ -62,7 +62,7 @@ export function KanbananaRightPanel({ threadRef }: { readonly threadRef: ScopedT
       className="flex h-full min-h-0 min-w-0 flex-col bg-background text-foreground"
     >
       <header className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2">
-        <h2 className="min-w-0 truncate text-sm font-semibold">
+        <h2 className="shrink-0 text-sm font-semibold">
           <T>Kanbanana</T>
         </h2>
         {state.kind === "populated" && state.board.teamName !== null ? (
@@ -141,7 +141,10 @@ function LoadingRows() {
 
 function ErrorState(props: { readonly retrying: boolean; readonly onRetry: () => void }) {
   return (
-    <div role="alert" className="flex min-w-0 flex-col items-start gap-2 px-3 py-3 text-sm">
+    <div
+      role="alert"
+      className="flex min-w-0 flex-col items-start gap-2 px-3 py-3 text-sm motion-reduce:[&_button]:duration-0"
+    >
       <p className="font-medium">
         <T>Can't reach Kanbanana</T>
       </p>
