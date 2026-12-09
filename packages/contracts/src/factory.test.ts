@@ -32,14 +32,15 @@ describe("factory contracts", () => {
     expect(decodeBoard(offline)).toEqual(offline);
   });
 
-  it("registers every factory method on the socket and guards it for clients", () => {
+  // Query atoms carry no client permission guard, so the server alone authorizes these reads.
+  it("registers every factory method on the socket without a client guard", () => {
     for (const method of [
       WS_METHODS.factoryKanbananaHealth,
       WS_METHODS.factoryKanbananaBoard,
       WS_METHODS.factoryReadHandoffDraft,
     ]) {
       expect(WsRpcGroup.requests.has(method)).toBe(true);
-      expect(CLIENT_GUARDED_RPC_SCOPES[method]).toBe("orchestration:read");
+      expect(Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)).toBe(false);
     }
   });
 });
