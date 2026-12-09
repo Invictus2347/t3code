@@ -5,7 +5,7 @@ import { DEFAULT_RUNTIME_MODE, type ServerProvider } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { newMessageId, newThreadId } from "~/lib/utils";
 import {
@@ -19,6 +19,7 @@ import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { DEFAULT_INTERACTION_MODE } from "~/types";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -30,6 +31,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import {
   closeCouncilLaunchDialog,
@@ -45,6 +47,9 @@ import {
   resolveEffort,
   saveCouncilConfig,
   seatModelSelection,
+  seatSpec,
+  seatUnavailableReason,
+  type SeatUnavailableReason,
 } from "./councilLaunch";
 
 const EMPTY_PROVIDERS: ReadonlyArray<ServerProvider> = [];
@@ -66,25 +71,44 @@ function CouncilLaunchDialog({ target }: { readonly target: CouncilLaunchTarget 
   const navigate = useNavigate();
   const providersByEnvironment = useEnvironmentProviders();
   const providers = providersByEnvironment.get(target.environmentId) ?? EMPTY_PROVIDERS;
-  const entries = deriveProviderInstanceEntries(providers).filter(isProviderInstancePickerReady);
+  const allEntries = deriveProviderInstanceEntries(providers);
+  const entries = allEntries.filter(isProviderInstancePickerReady);
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
-  const [config, setConfig] = useState<CouncilConfig>(readSavedCouncilConfig);
+  const [config, setConfig] = useState<CouncilConfig>(() => {
+    const saved = readSavedCouncilConfig();
+    return target.workflow === undefined ? saved : { ...saved, workflow: target.workflow };
+  });
   const [problem, setProblem] = useState("");
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const yoloHintId = useId();
 
   const findModel = (seat: CouncilSeat) =>
     entries
       .find((entry) => entry.instanceId === seat.instanceId)
       ?.models.find((model) => model.slug === seat.model);
-  const unavailable = [config.lead, ...config.reviewers].filter(
-    (seat) => findModel(seat) === undefined,
-  );
+  const reasonText: Record<SeatUnavailableReason, string> = {
+    "provider-missing": gt("provider is not set up here"),
+    "provider-disabled": gt("provider is turned off"),
+    "provider-unavailable": gt("provider is not ready"),
+    "model-missing": gt("model is not offered by this provider"),
+    "effort-unsupported": gt("effort is not offered for this model"),
+  };
+  const unavailable = [
+    { name: gt("Lead"), seat: config.lead },
+    ...config.reviewers.map((seat, index) => ({
+      name: gt("Reviewer {n}", { n: index + 1 }),
+      seat,
+    })),
+  ].flatMap(({ name, seat }) => {
+    const reason = seatUnavailableReason(allEntries, seat);
+    return reason === null ? [] : [{ name, seat, reason }];
+  });
   const canStart =
     !starting &&
     problem.trim().length > 0 &&
     config.reviewers.length > 0 &&
-    findModel(config.lead) !== undefined;
+    unavailable.length === 0;
 
   const start = async () => {
     if (!canStart) return;
@@ -254,15 +278,48 @@ function CouncilLaunchDialog({ target }: { readonly target: CouncilLaunchTarget 
                 </Button>
               </div>
             </div>
+            <label className="flex items-start gap-3">
+              <Switch
+                size="sm"
+                className="mt-0.5"
+                checked={config.yolo}
+                aria-label={gt("YOLO")}
+                aria-describedby={yoloHintId}
+                onCheckedChange={(checked) =>
+                  setConfig((current) => ({ ...current, yolo: checked }))
+                }
+              />
+              <span className="flex min-w-0 flex-col gap-0.5 text-sm">
+                <span className="font-medium">
+                  <T>YOLO</T>
+                </span>
+                <span id={yoloHintId} className="text-xs text-muted-foreground">
+                  <T>Skips lineup picker only; gates stay enforced</T>
+                </span>
+              </span>
+            </label>
             {unavailable.length > 0 ? (
-              <p className="text-xs text-muted-foreground">
-                {gt(
-                  "Not offered here right now: {models}. The lead will name them as unavailable.",
-                  {
-                    models: unavailable.map((seat) => seat.model).join(", "),
-                  },
-                )}
-              </p>
+              <Alert variant="error">
+                <AlertTitle>
+                  <T>Can't start: some seats are not available here</T>
+                </AlertTitle>
+                <AlertDescription>
+                  <ul className="flex flex-col gap-1 text-xs">
+                    {unavailable.map(({ name, seat, reason }) => (
+                      <li key={name}>
+                        {gt("{seat}: {model} ({reason})", {
+                          seat: name,
+                          model: seatSpec(seat),
+                          reason: reasonText[reason],
+                        })}
+                      </li>
+                    ))}
+                  </ul>
+                  <span className="text-xs">
+                    <T>Pick an available model for each seat. Seats are never swapped for you.</T>
+                  </span>
+                </AlertDescription>
+              </Alert>
             ) : null}
             {error !== null ? <p className="text-xs text-destructive">{error}</p> : null}
           </div>

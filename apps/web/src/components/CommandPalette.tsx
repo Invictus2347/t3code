@@ -1555,6 +1555,16 @@ function OpenCommandPaletteDialog(props: {
         openCouncilLaunchDialog(target);
       },
     });
+    actionItems.push({
+      kind: "action",
+      value: "action:start-factory",
+      searchTerms: ["factory", "build", "kanbanana", "tickets", "council"],
+      title: gt("Start factory"),
+      icon: <UsersIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openCouncilLaunchDialog({ ...target, workflow: "factory" });
+      },
+    });
   }
   if (activeThread !== null && canShareActiveThreadWithGuest) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
