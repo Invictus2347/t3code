@@ -124,6 +124,77 @@ it("requires operate permission for tool updates even alongside a read-only chec
   expect(requiredScopeForDeviceList({ updateTool: "hub" })).toBe(AuthOrchestrationOperateScope);
 });
 
+it("lets thread readers load the factory board, health, and handoff drafts", () => {
+  for (const method of [
+    WS_METHODS.factoryKanbananaHealth,
+    WS_METHODS.factoryKanbananaBoard,
+    WS_METHODS.factoryReadHandoffDraft,
+  ]) {
+    expect(RPC_REQUIRED_SCOPES[method]).toBe(AuthOrchestrationReadScope);
+  }
+});
+
+it.effect("refuses factory reads to a session without orchestration:read", () =>
+  Effect.gen(function* () {
+    const tested = [
+      WS_METHODS.factoryKanbananaHealth,
+      WS_METHODS.factoryKanbananaBoard,
+      WS_METHODS.factoryReadHandoffDraft,
+    ] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const handled: string[] = [];
+    const board = {
+      reachable: true,
+      teamName: "Factory",
+      counts: { backlog: 0, blocked: 0, active: 0, review: 0, done: 0 },
+      issues: [],
+    };
+    const handlers = Layer.mergeAll(
+      group.toLayerHandler(WS_METHODS.factoryKanbananaHealth, () =>
+        Effect.sync(() => handled.push("health")).pipe(
+          Effect.as({ reachable: true, version: null, lastSyncId: null }),
+        ),
+      ),
+      group.toLayerHandler(WS_METHODS.factoryKanbananaBoard, () =>
+        Effect.sync(() => handled.push("board")).pipe(Effect.as(board)),
+      ),
+      group.toLayerHandler(WS_METHODS.factoryReadHandoffDraft, () =>
+        Effect.sync(() => handled.push("draft")).pipe(Effect.as(null)),
+      ),
+    );
+    const stranger = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthTerminalReadScope]))),
+    );
+    const draftInput = { sessionId: "S-20261207-t3-factory" };
+    const denial = {
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthOrchestrationReadScope,
+    };
+    expect(yield* stranger[WS_METHODS.factoryKanbananaHealth]({}).pipe(Effect.flip)).toMatchObject(
+      denial,
+    );
+    expect(yield* stranger[WS_METHODS.factoryKanbananaBoard]({}).pipe(Effect.flip)).toMatchObject(
+      denial,
+    );
+    expect(
+      yield* stranger[WS_METHODS.factoryReadHandoffDraft](draftInput).pipe(Effect.flip),
+    ).toMatchObject(denial);
+    expect(handled).toEqual([]);
+
+    const reader = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+    );
+    expect(yield* reader[WS_METHODS.factoryKanbananaBoard]({})).toEqual(board);
+    expect(yield* reader[WS_METHODS.factoryReadHandoffDraft](draftInput)).toBeNull();
+    expect(handled).toEqual(["board", "draft"]);
+  }).pipe(Effect.scoped),
+);
+
 describe("RPC scope middleware", () => {
   const tested = [WS_METHODS.serverProbe, WS_METHODS.serverRetryResourceTelemetry] as const;
   const group = WsRpcGroup.omit(

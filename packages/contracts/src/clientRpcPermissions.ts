@@ -53,10 +53,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // A tracker credential and a project's binding are settings, saved under the same grant.
   [WS_METHODS.issueTrackersConnect]: AuthSettingsWriteScope,
   [WS_METHODS.issueTrackersBindProject]: AuthSettingsWriteScope,
-  // The server spends its stored Kanbanana token and reads session files for the caller.
-  [WS_METHODS.factoryKanbananaHealth]: AuthOrchestrationReadScope,
-  [WS_METHODS.factoryKanbananaBoard]: AuthOrchestrationReadScope,
-  [WS_METHODS.factoryReadHandoffDraft]: AuthOrchestrationReadScope,
   // Writing a guide runs a model on this environment's providers, which reading one does not.
   [WS_METHODS.pullRequestsGenerateReviewGuide]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,

@@ -157,6 +157,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.issuesCandidates]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesLinkedThreads]: AuthOrchestrationReadScope,
   [WS_METHODS.issueTrackersList]: AuthOrchestrationReadScope,
+  // The server spends its stored Kanbanana token and reads session files for the caller.
+  [WS_METHODS.factoryKanbananaHealth]: AuthOrchestrationReadScope,
+  [WS_METHODS.factoryKanbananaBoard]: AuthOrchestrationReadScope,
+  [WS_METHODS.factoryReadHandoffDraft]: AuthOrchestrationReadScope,
   [WS_METHODS.issueTrackersConnect]: AuthSettingsWriteScope,
   [WS_METHODS.issueTrackersBindProject]: AuthSettingsWriteScope,
   [WS_METHODS.pullRequestsPreview]: AuthOrchestrationReadScope,
