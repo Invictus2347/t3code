@@ -20,6 +20,8 @@ import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
 import { CouncilLaunchDialogHost } from "../components/council/CouncilLaunchDialog";
+import { FactoryHandoffDialogHost } from "../components/factory/FactoryHandoffDialog";
+import { KanbananaPanelOpener } from "../components/factory/KanbananaPanelOpener";
 import { UseInAnotherAppDialogHost } from "../components/mcp/UseInAnotherAppDialog";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
@@ -205,6 +207,8 @@ function RootRouteBranch() {
       <CustomSnoozeDialogHost />
       <GuestShareDialogHost />
       <CouncilLaunchDialogHost />
+      <FactoryHandoffDialogHost />
+      <KanbananaPanelOpener />
       <ProjectCloneToastCoordinator />
       <ConnectDeviceApprovalCoordinator />
       <AddProjectToMachineDialogHost />
