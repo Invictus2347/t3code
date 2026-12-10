@@ -224,6 +224,14 @@ import {
   ThreadIssueKey,
 } from "./issue.ts";
 import {
+  FactoryHandoffDraft,
+  FactoryHandoffDraftError,
+  FactoryKanbananaBoard,
+  FactoryKanbananaBoardInput,
+  FactoryKanbananaHealth,
+  FactoryReadHandoffDraftInput,
+} from "./factory.ts";
+import {
   GuestShareCreateError,
   GuestShareCreateInput,
   GuestShareCreateResult,
@@ -714,6 +722,10 @@ export const WS_METHODS = {
   issueTrackersList: "issueTrackers.list",
   issueTrackersConnect: "issueTrackers.connect",
   issueTrackersBindProject: "issueTrackers.bindProject",
+
+  factoryKanbananaHealth: "factory.kanbananaHealth",
+  factoryKanbananaBoard: "factory.kanbananaBoard",
+  factoryReadHandoffDraft: "factory.readHandoffDraft",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -1537,6 +1549,25 @@ const WsIssueTrackersBindProjectRpc = Rpc.make(WS_METHODS.issueTrackersBindProje
   payload: IssueTrackerBindProjectInput,
   success: Schema.Void,
   error: IssueTrackerRpcError,
+});
+
+// Kanbanana reads fail closed into the result, so only authorization can fail the call.
+const WsFactoryKanbananaHealthRpc = Rpc.make(WS_METHODS.factoryKanbananaHealth, {
+  payload: Schema.Struct({}),
+  success: FactoryKanbananaHealth,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsFactoryKanbananaBoardRpc = Rpc.make(WS_METHODS.factoryKanbananaBoard, {
+  payload: FactoryKanbananaBoardInput,
+  success: FactoryKanbananaBoard,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsFactoryReadHandoffDraftRpc = Rpc.make(WS_METHODS.factoryReadHandoffDraft, {
+  payload: FactoryReadHandoffDraftInput,
+  success: Schema.NullOr(FactoryHandoffDraft),
+  error: Schema.Union([FactoryHandoffDraftError, EnvironmentAuthorizationError]),
 });
 
 const WsSourceControlLookupRepositoryRpc = Rpc.make(WS_METHODS.sourceControlLookupRepository, {
@@ -2490,6 +2521,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssueTrackersListRpc,
   WsIssueTrackersConnectRpc,
   WsIssueTrackersBindProjectRpc,
+  WsFactoryKanbananaHealthRpc,
+  WsFactoryKanbananaBoardRpc,
+  WsFactoryReadHandoffDraftRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
