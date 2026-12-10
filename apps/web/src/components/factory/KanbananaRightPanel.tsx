@@ -58,7 +58,7 @@ export function KanbananaRightPanel({ threadRef }: { readonly threadRef: ScopedT
 
   return (
     <section
-      aria-label={gt("Kanbanana board")}
+      aria-label={gt`Kanbanana board`}
       className="flex h-full min-h-0 min-w-0 flex-col bg-background text-foreground"
     >
       <header className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2">
@@ -94,7 +94,7 @@ function StatusPill({ online }: { readonly online: boolean }) {
       role="status"
       data-state={online ? "ready" : "offline"}
       aria-label={
-        online ? gt("Kanbanana ready at {host}", { host: KANBANANA_HOST }) : gt("Kanbanana offline")
+        online ? gt`Kanbanana ready at ${{ host: KANBANANA_HOST }}` : gt`Kanbanana offline`
       }
       className={PILL_CLASS}
     >
@@ -105,7 +105,7 @@ function StatusPill({ online }: { readonly online: boolean }) {
           online ? "bg-success" : "bg-muted-foreground/60",
         )}
       />
-      <span>{online ? gt("ready") : gt("offline")}</span>
+      <span>{online ? gt`ready` : gt`offline`}</span>
       {online ? (
         <span className="hidden font-mono tabular-nums text-muted-foreground sm:inline">
           {KANBANANA_HOST}
@@ -121,7 +121,7 @@ function LoadingRows() {
     <div
       role="status"
       aria-busy="true"
-      aria-label={gt("Loading Kanbanana board")}
+      aria-label={gt`Loading Kanbanana board`}
       className="flex min-w-0 flex-col gap-2 px-3 py-3"
     >
       <div className="flex gap-2">
@@ -180,10 +180,10 @@ function Populated(props: {
   const gt = useGT();
   const { board, filter } = props;
   const labels: Record<KanbananaFilter, string> = {
-    all: gt("All"),
-    active: gt("Active"),
-    blocked: gt("Blocked"),
-    done: gt("Done"),
+    all: gt`All`,
+    active: gt`Active`,
+    blocked: gt`Blocked`,
+    done: gt`Done`,
   };
   const visible = board.issues.filter((issue) => matchesKanbananaFilter(issue, filter));
   const discussion = latestDiscussion(board.issues);
@@ -191,7 +191,7 @@ function Populated(props: {
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         role="group"
-        aria-label={gt("Filter tickets")}
+        aria-label={gt`Filter tickets`}
         className="flex min-w-0 flex-wrap gap-2 border-b border-border px-3 py-2"
       >
         {KANBANANA_FILTERS.map((id) => {
@@ -226,10 +226,10 @@ function Populated(props: {
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
         {visible.length === 0 ? (
           <p className="px-3 py-3 text-xs text-muted-foreground">
-            {gt("No {filter} tickets.", { filter: labels[filter].toLowerCase() })}
+            {gt`No ${{ filter: labels[filter].toLowerCase() }} tickets.`}
           </p>
         ) : (
-          <ul aria-label={gt("Tickets")} className="flex min-w-0 flex-col py-1">
+          <ul aria-label={gt`Tickets`} className="flex min-w-0 flex-col py-1">
             {visible.map((issue) => (
               <li key={issue.id} className="min-w-0">
                 <TicketRow issue={issue} onOpen={props.jumpTo(issue.identifier)} />
@@ -253,15 +253,15 @@ function Populated(props: {
 function bucketLabel(bucket: FactoryKanbananaBucket, gt: ReturnType<typeof useGT>): string {
   switch (bucket) {
     case "backlog":
-      return gt("Backlog");
+      return gt`Backlog`;
     case "blocked":
-      return gt("Blocked");
+      return gt`Blocked`;
     case "active":
-      return gt("Active");
+      return gt`Active`;
     case "review":
-      return gt("Review");
+      return gt`Review`;
     case "done":
-      return gt("Done");
+      return gt`Done`;
   }
 }
 
@@ -285,7 +285,7 @@ function TicketRow(props: {
         )}
       >
         {blocked
-          ? gt("Blocked: {keys}", { keys: issue.blockerIdentifiers.join(", ") })
+          ? gt`Blocked: ${{ keys: issue.blockerIdentifiers.join(", ") }}`
           : bucketLabel(issue.bucket, gt)}
       </span>
     </>
@@ -302,10 +302,7 @@ function TicketRow(props: {
     <button
       type="button"
       data-ticket={issue.identifier}
-      aria-label={gt("Open build thread for {ticket}: {title}", {
-        ticket: issue.identifier,
-        title: issue.title,
-      })}
+      aria-label={gt`Open build thread for ${{ ticket: issue.identifier }}: ${{ title: issue.title }}`}
       className={cn(rowClass, PRESSABLE_CLASS)}
       onClick={onOpen}
     >
@@ -323,7 +320,7 @@ function DiscussionSnippet(props: {
   const gt = useGT();
   return (
     <section
-      aria-label={gt("Recent discussion")}
+      aria-label={gt`Recent discussion`}
       className="flex min-w-0 flex-col gap-1 border-t border-border bg-card px-3 py-2 text-xs"
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -332,7 +329,7 @@ function DiscussionSnippet(props: {
         {props.onOpen !== null ? (
           <button
             type="button"
-            aria-label={gt("Open build thread for {ticket}", { ticket: props.identifier })}
+            aria-label={gt`Open build thread for ${{ ticket: props.identifier }}`}
             className={cn(
               "inline-flex shrink-0 items-center gap-1 rounded-sm px-1 py-0.5",
               PRESSABLE_CLASS,

@@ -73,14 +73,13 @@ function CouncilChildChip(props: {
     : FAILED_STATUSES.has(status)
       ? "failed"
       : "done";
-  const statusLabel =
-    tone === "active" ? gt("working") : tone === "failed" ? gt("stopped") : gt("done");
+  const statusLabel = tone === "active" ? gt`working` : tone === "failed" ? gt`stopped` : gt`done`;
   const kindLabel =
-    label.kind === "build" ? gt("Build") : label.kind === "integrate" ? gt("Integrate") : null;
+    label.kind === "build" ? gt`Build` : label.kind === "integrate" ? gt`Integrate` : null;
   return (
     <button
       type="button"
-      aria-label={gt("{title}, {status}", { title: shell.title, status: statusLabel })}
+      aria-label={gt`${{ title: shell.title }}, ${{ status: statusLabel }}`}
       data-kind={label.kind}
       className={cn(CHIP_CLASS, PRESSABLE_CLASS)}
       onClick={() =>
@@ -136,29 +135,29 @@ function KanbananaSummary({ threadRef }: { readonly threadRef: ScopedThreadRef }
     <>
       {loading ? (
         <span role="status" aria-busy="true" className={cn(CHIP_CLASS, "text-muted-foreground")}>
-          {gt("Kanbanana")}
+          {gt`Kanbanana`}
         </span>
       ) : board === null || !board.reachable ? (
         <span
           role="status"
           data-state="offline"
-          aria-label={gt("Kanbanana is offline")}
+          aria-label={gt`Kanbanana is offline`}
           className={cn(CHIP_CLASS, "text-muted-foreground")}
         >
           <span aria-hidden className="size-[7px] shrink-0 rounded-full bg-muted-foreground/40" />
-          {gt("Kanbanana offline")}
+          {gt`Kanbanana offline`}
         </span>
       ) : (
         <BoardCounts counts={board.counts} />
       )}
       <button
         type="button"
-        aria-label={gt("Open Kanbanana panel")}
+        aria-label={gt`Open Kanbanana panel`}
         className={cn(CHIP_CLASS, PRESSABLE_CLASS, "text-muted-foreground")}
         onClick={open}
       >
         <SquareKanbanIcon aria-hidden className="size-3.5" />
-        {gt("Board")}
+        {gt`Board`}
       </button>
     </>
   );
@@ -167,16 +166,16 @@ function KanbananaSummary({ threadRef }: { readonly threadRef: ScopedThreadRef }
 function BoardCounts({ counts }: { readonly counts: FactoryKanbananaBoard["counts"] }) {
   const gt = useGT();
   const buckets = [
-    { id: "backlog", label: gt("Backlog"), count: counts.backlog },
-    { id: "blocked", label: gt("Blocked"), count: counts.blocked },
-    { id: "active", label: gt("Active"), count: counts.active },
-    { id: "review", label: gt("Review"), count: counts.review },
-    { id: "done", label: gt("Done"), count: counts.done },
+    { id: "backlog", label: gt`Backlog`, count: counts.backlog },
+    { id: "blocked", label: gt`Blocked`, count: counts.blocked },
+    { id: "active", label: gt`Active`, count: counts.active },
+    { id: "review", label: gt`Review`, count: counts.review },
+    { id: "done", label: gt`Done`, count: counts.done },
   ];
   return (
     <span
       role="group"
-      aria-label={gt("Kanbanana tickets by status")}
+      aria-label={gt`Kanbanana tickets by status`}
       className={cn(CHIP_CLASS, "flex-wrap gap-0")}
     >
       {buckets.map((bucket, index) => (

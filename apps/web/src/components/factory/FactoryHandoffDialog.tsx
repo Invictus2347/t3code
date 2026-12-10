@@ -95,30 +95,28 @@ function FactoryHandoffDialog({ target }: { readonly target: FactoryHandoffTarge
   const validation = draft === null ? null : handoffDraftProblem(draft, sessionId);
   const tampered = validation === "session-mismatch" || validation === "unsafe-ticket-key";
   const roleLabel: Record<FactorySeatRole, string> = {
-    pm: gt("PM / Orch"),
-    builder: gt("Builder"),
-    critic: gt("Critic"),
-    verifier: gt("Verifier"),
-    integration: gt("Integration"),
+    pm: gt`PM / Orch`,
+    builder: gt`Builder`,
+    critic: gt`Critic`,
+    verifier: gt`Verifier`,
+    integration: gt`Integration`,
   };
   const reasonText: Record<SeatUnavailableReason, string> = {
-    "provider-missing": gt("provider is not set up here"),
-    "provider-disabled": gt("provider is turned off"),
-    "provider-unavailable": gt("provider is not ready"),
-    "model-missing": gt("model is not offered by this provider"),
-    "effort-unsupported": gt("effort is not offered for this model"),
+    "provider-missing": gt`provider is not set up here`,
+    "provider-disabled": gt`provider is turned off`,
+    "provider-unavailable": gt`provider is not ready`,
+    "model-missing": gt`model is not offered by this provider`,
+    "effort-unsupported": gt`effort is not offered for this model`,
   };
   const draftProblem =
     sessionId === ""
-      ? gt("No session is loaded. Enter a session id and load its draft.")
+      ? gt`No session is loaded. Enter a session id and load its draft.`
       : draft === null && query.error !== null
-        ? gt("The session's handoff draft could not be loaded.")
+        ? gt`The session's handoff draft could not be loaded.`
         : tampered
-          ? gt(
-              "The handoff draft can't be trusted: it names another session or an unsafe ticket key. Nothing was sent.",
-            )
+          ? gt`The handoff draft can't be trusted: it names another session or an unsafe ticket key. Nothing was sent.`
           : validation === "no-tickets"
-            ? gt("The handoff draft has no tickets.")
+            ? gt`The handoff draft has no tickets.`
             : null;
   const halted = unavailable.length > 0 || draftProblem !== null || lead === null;
   const canConfirm = !confirming && !halted && draft !== null;
@@ -157,7 +155,7 @@ function FactoryHandoffDialog({ target }: { readonly target: FactoryHandoffTarge
     });
     if (result._tag === "Failure") {
       // The failure can carry host paths or tokens; the lead thread keeps the details.
-      setError(gt("Could not send the confirmation."));
+      setError(gt`Could not send the confirmation.`);
       setConfirming(false);
       return;
     }
@@ -200,9 +198,7 @@ function FactoryHandoffDialog({ target }: { readonly target: FactoryHandoffTarge
                   id={inputId}
                   size="sm"
                   className="min-w-0 flex-1"
-                  placeholder={gt("Session id, such as {example}", {
-                    example: "S-20261207-t3-factory",
-                  })}
+                  placeholder={gt`Session id, such as ${{ example: "S-20261207-t3-factory" }}`}
                   value={sessionInput}
                   aria-invalid={inputInvalid || undefined}
                   onChange={(event) => {
@@ -226,7 +222,7 @@ function FactoryHandoffDialog({ target }: { readonly target: FactoryHandoffTarge
                 <T>Loading the handoff draft…</T>
               </p>
             ) : null}
-            <section aria-label={gt("Build lineup")} className="flex min-w-0 flex-col gap-2">
+            <section aria-label={gt`Build lineup`} className="flex min-w-0 flex-col gap-2">
               <h3 className={SECTION_TITLE_CLASS}>
                 <T>Build lineup</T>
               </h3>
@@ -271,14 +267,10 @@ function FactoryHandoffDialog({ target }: { readonly target: FactoryHandoffTarge
                 <AlertDescription>
                   <ul className="flex flex-col gap-1 text-xs">
                     {draftProblem !== null ? <li>{draftProblem}</li> : null}
-                    {lead === null ? <li>{gt("The lead thread is not loaded here.")}</li> : null}
+                    {lead === null ? <li>{gt`The lead thread is not loaded here.`}</li> : null}
                     {unavailable.map(({ role, seat, reason }) => (
                       <li key={role}>
-                        {gt("{seat}: {model} ({reason})", {
-                          seat: roleLabel[role],
-                          model: seatSpec(seat),
-                          reason: reasonText[reason],
-                        })}
+                        {gt`${{ seat: roleLabel[role] }}: ${{ model: seatSpec(seat) }} (${{ reason: reasonText[reason] }})`}
                       </li>
                     ))}
                   </ul>
@@ -318,7 +310,7 @@ function DraftSummary({ draft }: { readonly draft: FactoryHandoffDraft }) {
   const eligible = draft.tickets.filter((ticket) => ticket.eligible).length;
   return (
     <>
-      <section aria-label={gt("Publish targets")} className="flex min-w-0 flex-col gap-2">
+      <section aria-label={gt`Publish targets`} className="flex min-w-0 flex-col gap-2">
         <h3 className={SECTION_TITLE_CLASS}>
           <T>Publish targets</T>
         </h3>
@@ -334,7 +326,7 @@ function DraftSummary({ draft }: { readonly draft: FactoryHandoffDraft }) {
               >
                 <span className="min-w-0 break-all font-mono">{repo}</span>
                 <span className="shrink-0 whitespace-nowrap text-muted-foreground">
-                  {gt("private · demo → main")}
+                  {gt`private · demo → main`}
                 </span>
               </span>
             ))}
@@ -353,12 +345,9 @@ function DraftSummary({ draft }: { readonly draft: FactoryHandoffDraft }) {
           </dd>
         </dl>
       </section>
-      <section aria-label={gt("Draft tickets")} className="flex min-w-0 flex-col gap-2">
+      <section aria-label={gt`Draft tickets`} className="flex min-w-0 flex-col gap-2">
         <h3 className={SECTION_TITLE_CLASS}>
-          {gt("Draft tickets · {eligible} of {total} eligible", {
-            eligible,
-            total: draft.tickets.length,
-          })}
+          {gt`Draft tickets · ${{ eligible }} of ${{ total: draft.tickets.length }} eligible`}
         </h3>
         <ul className="flex min-w-0 flex-col divide-y divide-border rounded-md border border-border">
           {draft.tickets.map((ticket) => (
@@ -394,16 +383,16 @@ function DraftTicketRow({ ticket }: { readonly ticket: FactoryHandoffDraftTicket
           <span className="min-w-0 break-all">
             {blocked
               ? ticket.blockedBy.length > 0
-                ? gt("Blocked: {keys}", { keys: ticket.blockedBy.join(", ") })
-                : gt("Blocked")
-              : gt("Eligible")}
+                ? gt`Blocked: ${{ keys: ticket.blockedBy.join(", ") }}`
+                : gt`Blocked`
+              : gt`Eligible`}
           </span>
         </span>
       </div>
       <span className="min-w-0 break-all font-mono text-xs text-muted-foreground">
         {ticket.branch}
       </span>
-      <ul aria-label={gt("Owns")} className="flex min-w-0 flex-wrap gap-1">
+      <ul aria-label={gt`Owns`} className="flex min-w-0 flex-wrap gap-1">
         {ticket.owns.map((glob) => (
           <li
             key={glob}

@@ -90,16 +90,16 @@ function CouncilLaunchDialog({ target }: { readonly target: CouncilLaunchTarget 
       .find((entry) => entry.instanceId === seat.instanceId)
       ?.models.find((model) => model.slug === seat.model);
   const reasonText: Record<SeatUnavailableReason, string> = {
-    "provider-missing": gt("provider is not set up here"),
-    "provider-disabled": gt("provider is turned off"),
-    "provider-unavailable": gt("provider is not ready"),
-    "model-missing": gt("model is not offered by this provider"),
-    "effort-unsupported": gt("effort is not offered for this model"),
+    "provider-missing": gt`provider is not set up here`,
+    "provider-disabled": gt`provider is turned off`,
+    "provider-unavailable": gt`provider is not ready`,
+    "model-missing": gt`model is not offered by this provider`,
+    "effort-unsupported": gt`effort is not offered for this model`,
   };
   const unavailable = [
-    { name: gt("Lead"), seat: config.lead },
+    { name: gt`Lead`, seat: config.lead },
     ...config.reviewers.map((seat, index) => ({
-      name: gt("Reviewer {n}", { n: index + 1 }),
+      name: gt`Reviewer ${{ n: index + 1 }}`,
       seat,
     })),
   ].flatMap(({ name, seat }) => {
@@ -131,9 +131,7 @@ function CouncilLaunchDialog({ target }: { readonly target: CouncilLaunchTarget 
       config.lead,
       effortControlFor(findModel(config.lead)),
     );
-    const title = gt("Council: {problem}", {
-      problem: problem.trim().split("\n")[0]!.slice(0, 60),
-    });
+    const title = gt`Council: ${{ problem: problem.trim().split("\n")[0]!.slice(0, 60) }}`;
     const result = await startTurn({
       environmentId: target.environmentId,
       input: {
@@ -165,7 +163,7 @@ function CouncilLaunchDialog({ target }: { readonly target: CouncilLaunchTarget 
     });
     if (result._tag === "Failure") {
       const failure = squashAtomCommandFailure(result);
-      setError(failure instanceof Error ? failure.message : gt("Could not start the council."));
+      setError(failure instanceof Error ? failure.message : gt`Could not start the council.`);
       setStarting(false);
       return;
     }
@@ -206,8 +204,8 @@ function CouncilLaunchDialog({ target }: { readonly target: CouncilLaunchTarget 
           <div className="flex flex-col gap-4">
             <Textarea
               autoFocus
-              aria-label={gt("Problem")}
-              placeholder={gt("What should the council work on?")}
+              aria-label={gt`Problem`}
+              placeholder={gt`What should the council work on?`}
               value={problem}
               rows={5}
               onChange={(event) => setProblem(event.currentTarget.value)}
@@ -226,7 +224,7 @@ function CouncilLaunchDialog({ target }: { readonly target: CouncilLaunchTarget 
                   setConfig((current) => ({ ...current, workflow: value as CouncilWorkflow }));
                 }}
               >
-                <SelectTrigger size="sm" className="min-w-0" aria-label={gt("Workflow")}>
+                <SelectTrigger size="sm" className="min-w-0" aria-label={gt`Workflow`}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>
@@ -243,7 +241,7 @@ function CouncilLaunchDialog({ target }: { readonly target: CouncilLaunchTarget 
               <SeatPicker
                 entries={entries}
                 seat={config.lead}
-                label={gt("Lead model")}
+                label={gt`Lead model`}
                 onChange={(lead) => setConfig((current) => ({ ...current, lead }))}
               />
               {config.reviewers.map((seat, index) => (
@@ -285,7 +283,7 @@ function CouncilLaunchDialog({ target }: { readonly target: CouncilLaunchTarget 
                 size="sm"
                 className="mt-0.5"
                 checked={config.yolo}
-                aria-label={gt("YOLO")}
+                aria-label={gt`YOLO`}
                 aria-describedby={yoloHintId}
                 onCheckedChange={(checked) =>
                   setConfig((current) => ({ ...current, yolo: checked }))
@@ -309,11 +307,7 @@ function CouncilLaunchDialog({ target }: { readonly target: CouncilLaunchTarget 
                   <ul className="flex flex-col gap-1 text-xs">
                     {unavailable.map(({ name, seat, reason }) => (
                       <li key={name}>
-                        {gt("{seat}: {model} ({reason})", {
-                          seat: name,
-                          model: seatSpec(seat),
-                          reason: reasonText[reason],
-                        })}
+                        {gt`${{ seat: name }}: ${{ model: seatSpec(seat) }} (${{ reason: reasonText[reason] }})`}
                       </li>
                     ))}
                   </ul>
@@ -349,18 +343,18 @@ function ReviewerRow(props: {
   const gt = useGT();
   return (
     <>
-      <span className={ROW_LABEL_CLASS}>{gt("Reviewer {n}", { n: props.index + 1 })}</span>
+      <span className={ROW_LABEL_CLASS}>{gt`Reviewer ${{ n: props.index + 1 }}`}</span>
       <div className="flex min-w-0 items-start gap-1">
         <SeatPicker
           entries={props.entries}
           seat={props.seat}
-          label={gt("Reviewer {n} model", { n: props.index + 1 })}
+          label={gt`Reviewer ${{ n: props.index + 1 }} model`}
           onChange={props.onChange}
         />
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label={gt("Remove reviewer {n}", { n: props.index + 1 })}
+          aria-label={gt`Remove reviewer ${{ n: props.index + 1 }}`}
           onClick={props.onRemove}
         >
           <XIcon />
@@ -419,7 +413,7 @@ function SeatPicker(props: {
                 <span className="truncate">
                   {model
                     ? (model.shortName ?? model.name)
-                    : gt("{model} (unavailable)", { model: seat.model })}
+                    : gt`${{ model: seat.model }} (unavailable)`}
                 </span>
               </span>
             )}
@@ -452,7 +446,7 @@ function SeatPicker(props: {
             props.onChange({ ...seat, effort: value });
           }}
         >
-          <SelectTrigger size="sm" className="w-28 shrink-0" aria-label={gt("Effort")}>
+          <SelectTrigger size="sm" className="w-28 shrink-0" aria-label={gt`Effort`}>
             <SelectValue>
               {(value: string) =>
                 effort.choices.find((choice) => choice.id === value)?.label ?? value
