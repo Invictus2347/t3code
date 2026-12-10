@@ -1,4 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { openCouncilLaunchDialog } from "./council/councilLaunch";
+import { openFactoryHandoffDialog } from "./factory/factoryHandoff";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
@@ -86,6 +88,9 @@ import {
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
+  UsersIcon,
+  SquareKanbanIcon,
+  PackageCheckIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
@@ -1705,6 +1710,52 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  if (currentProjectEnvironmentId !== null && currentProjectId !== null) {
+    const target = { environmentId: currentProjectEnvironmentId, projectId: currentProjectId };
+    actionItems.push({
+      kind: "action",
+      value: "action:start-council",
+      searchTerms: ["council", "wayfinder", "reviewers", "models", "fusion", "prototype", "spec"],
+      title: gt`Start council`,
+      icon: <UsersIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openCouncilLaunchDialog(target);
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:start-factory",
+      searchTerms: ["factory", "build", "kanbanana", "tickets", "council"],
+      title: gt`Start factory`,
+      icon: <UsersIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openCouncilLaunchDialog({ ...target, workflow: "factory" });
+      },
+    });
+  }
+  if (activeThread) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:open-kanbanana-panel",
+      searchTerms: ["kanbanana", "board", "tickets", "factory", "kanban"],
+      title: gt`Open Kanbanana board`,
+      icon: <SquareKanbanIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "kanbanana");
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:confirm-build-handoff",
+      searchTerms: ["handoff", "build", "publish", "factory", "kanbanana", "tickets", "launch"],
+      title: gt`Confirm build handoff`,
+      icon: <PackageCheckIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openFactoryHandoffDialog({ threadRef });
+      },
+    });
+  }
   if (activeThread !== null && canShareActiveThreadWithGuest) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     actionItems.push({

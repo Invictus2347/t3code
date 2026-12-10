@@ -18,6 +18,9 @@ import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
+import { CouncilLaunchDialogHost } from "../components/council/CouncilLaunchDialog";
+import { FactoryHandoffDialogHost } from "../components/factory/FactoryHandoffDialog";
+import { KanbananaPanelOpener } from "../components/factory/KanbananaPanelOpener";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
 import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
@@ -211,6 +214,9 @@ function RootRouteBranch() {
       <GuestShareDialogHost />
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
+      <CouncilLaunchDialogHost />
+      <FactoryHandoffDialogHost />
+      <KanbananaPanelOpener />
       <ProjectCloneToastCoordinator />
       <ConnectDeviceApprovalCoordinator />
       <AddProjectToMachineDialogHost />

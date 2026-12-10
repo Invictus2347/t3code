@@ -3,6 +3,7 @@ import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";
+import { reopenClosedView } from "./reopenClosedView";
 import {
   hostRightPanel,
   isPreviewFileSurface,
@@ -280,6 +281,77 @@ describe("rightPanelStore", () => {
 
     expect(store.openProactive(refA, completedDiff, revision)).toBe(true);
     expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("diff");
+  });
+
+  it("opens the Kanbanana board once per thread and keeps it across a reload", async () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "kanbanana");
+    store.open(refA, "diff");
+    store.open(refA, "kanbanana");
+    const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(panel.surfaces.map((surface) => surface.id)).toEqual(["kanbanana", "diff"]);
+    expect(panel.activeSurfaceId).toBe("kanbanana");
+
+    await reloadRightPanelStore();
+    expect(selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
+      id: "kanbanana",
+      kind: "kanbanana",
+    });
+  });
+
+  it("toggles the Kanbanana board closed and reopens it after the tab is closed", async () => {
+    const store = useRightPanelStore.getState();
+    store.toggle(refA, "kanbanana");
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe(
+      "kanbanana",
+    );
+    store.toggle(refA, "kanbanana");
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA).isOpen,
+    ).toBe(false);
+
+    store.open(refA, "kanbanana");
+    store.closeSurface(refA, "kanbanana");
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBeNull();
+    await reopenClosedView(useClosedViewStore.getState().entries[0]!, {
+      workspaceAvailable: true,
+      openPreview: () => {
+        throw new Error("The Kanbanana tab must not create a browser session");
+      },
+    });
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe(
+      "kanbanana",
+    );
+  });
+
+  it("migrates version 17 panels and normalizes a saved Kanbanana surface", async () => {
+    const { storage, name, version } = useRightPanelStore.persist.getOptions();
+    expect(version).toBe(18);
+    await storage!.setItem(name!, {
+      version: 17,
+      state: {
+        byThreadKey: {
+          "env-1:thread-A": {
+            isOpen: true,
+            activeSurfaceId: "diff",
+            surfaces: [{ id: "diff", kind: "diff" }],
+          },
+          "env-1:thread-B": {
+            isOpen: true,
+            activeSurfaceId: "kanbanana",
+            surfaces: [{ id: "stale-id", kind: "kanbanana", extra: true }],
+          },
+        },
+      },
+    });
+    await useRightPanelStore.persist.rehydrate();
+
+    const { byThreadKey } = useRightPanelStore.getState();
+    expect(selectActiveRightPanelSurface(byThreadKey, refA)).toEqual({ id: "diff", kind: "diff" });
+    expect(selectThreadRightPanelState(byThreadKey, refB).surfaces).toEqual([
+      { id: "kanbanana", kind: "kanbanana" },
+    ]);
+    expect(selectActiveRightPanel(byThreadKey, refB)).toBe("kanbanana");
   });
 
   it("keeps saved linked threads it can show and drops surfaces it cannot", () => {
