@@ -5,10 +5,12 @@ import { CLIENT_GUARDED_RPC_SCOPES } from "./clientRpcPermissions.ts";
 import { AuthOrchestrationOperateScope } from "./auth.ts";
 import {
   PERSISTENT_AGENT_TEMPLATES,
+  PersistentAgentAvatar,
   PersistentAgentCreateInput,
   PersistentAgentReadTopicInput,
   PersistentAgentRecord,
   PersistentAgentRpcError,
+  PersistentAgentSprite,
   PersistentAgentTemplateId,
 } from "./persistentAgent.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
@@ -16,6 +18,8 @@ import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 const decodeTopicInput = Schema.decodeUnknownExit(PersistentAgentReadTopicInput);
 const decodeRecord = Schema.decodeUnknownExit(PersistentAgentRecord);
 const decodeCreate = Schema.decodeUnknownExit(PersistentAgentCreateInput);
+const decodeAvatar = Schema.decodeUnknownExit(PersistentAgentAvatar);
+const isSprite = Schema.is(PersistentAgentSprite);
 
 const record = (slug: string) => ({
   id: "agent-1",
@@ -102,7 +106,14 @@ describe("persistent agent contracts", () => {
       expect(template.starterSoul).toContain("MEMORY.md");
       expect(template.starterSoul).toContain("worktree");
       expect(template.starterSoul).toContain("status");
+      expect(isSprite(template.sprite), template.id).toBe(true);
     }
+  });
+
+  it("decodes avatars with or without an explicit pixel sprite and rejects unknown sprites", () => {
+    expect(decodeAvatar({ emoji: "🧭", accent: "blue" })._tag).toBe("Success");
+    expect(decodeAvatar({ emoji: "🧭", accent: "blue", sprite: "kevin" })._tag).toBe("Success");
+    expect(decodeAvatar({ emoji: "🧭", accent: "blue", sprite: "unknown" })._tag).toBe("Failure");
   });
 
   it("keeps the wire error to a fixed reason and message", () => {

@@ -635,7 +635,11 @@ const make = Effect.gen(function* () {
         slug,
         name: input.name,
         role: input.role ?? template.defaultRole,
-        avatar: input.avatar ?? { emoji: template.emoji, accent: template.accent },
+        avatar: input.avatar ?? {
+          emoji: template.emoji,
+          accent: template.accent,
+          sprite: template.sprite,
+        },
         projectIds: unique([
           ...(input.projectIds ?? []),
           ...(primaryProjectId === null ? [] : [primaryProjectId]),

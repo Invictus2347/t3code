@@ -58,12 +58,22 @@ describe("PersistentAgentService", () => {
       });
 
       assert.strictEqual(first.agent.slug, "release-bot");
+      assert.strictEqual(first.agent.avatar.sprite, "spartan");
       assert.strictEqual(second.agent.slug, "release-bot-2");
+      assert.strictEqual(second.agent.avatar.sprite, "kevin");
       assert.include(first.soul, "I shepherd releases.");
       assert.strictEqual(second.soul, "Custom soul");
       assert.strictEqual(second.agent.primaryProjectId, "project-a");
       assert.isTrue(second.agent.isolateWorkersInWorktrees);
       assert.isTrue(yield* fileSystem.exists(yield* agentFile("release-bot-2", "items.json")));
+
+      const explicitSprite = yield* agents.create({
+        name: "Owl QA",
+        avatar: { emoji: "🧪", accent: "violet", sprite: "owl" },
+      });
+      const reloaded = yield* agents.get({ agentId: explicitSprite.agent.id });
+      assert.strictEqual(reloaded.agent.avatar.sprite, "owl");
+      yield* agents.delete({ agentId: explicitSprite.agent.id });
 
       const { agents: listed } = yield* agents.list();
       assert.deepEqual(

@@ -37,9 +37,23 @@ export const PersistentAgentAccent = Schema.Literals([
 ]);
 export type PersistentAgentAccent = typeof PersistentAgentAccent.Type;
 
+export const PersistentAgentSprite = Schema.Literals([
+  "kevin",
+  "spartan",
+  "terminal",
+  "droplet",
+  "ember",
+  "owl",
+  "sprout",
+  "stack",
+  "nullbot",
+]);
+export type PersistentAgentSprite = typeof PersistentAgentSprite.Type;
+
 export const PersistentAgentAvatar = Schema.Struct({
   emoji: TrimmedNonEmptyString,
   accent: PersistentAgentAccent,
+  sprite: Schema.optionalKey(PersistentAgentSprite),
 });
 export type PersistentAgentAvatar = typeof PersistentAgentAvatar.Type;
 
@@ -314,6 +328,7 @@ export interface PersistentAgentTemplate {
   readonly defaultName: string;
   readonly defaultRole: string;
   readonly emoji: string;
+  readonly sprite: PersistentAgentSprite;
   readonly accent: PersistentAgentAccent;
   readonly starterSoul: string;
 }
@@ -341,6 +356,7 @@ export const PERSISTENT_AGENT_TEMPLATES: ReadonlyArray<PersistentAgentTemplate> 
     defaultName: "Project Manager",
     defaultRole: "Keeps the project's work planned, moving and visible.",
     emoji: "🧭",
+    sprite: "kevin",
     accent: "blue",
     starterSoul: soul(
       "I am the project manager for this project. I keep track of what is planned, what is in flight and what is blocked.",
@@ -353,6 +369,7 @@ export const PERSISTENT_AGENT_TEMPLATES: ReadonlyArray<PersistentAgentTemplate> 
     defaultName: "Release Shepherd",
     defaultRole: "Guides changes from merged to released without surprises.",
     emoji: "🚢",
+    sprite: "spartan",
     accent: "emerald",
     starterSoul: soul(
       "I shepherd releases. I know what is merged, what is queued, and what must be true before a build ships.",
@@ -365,6 +382,7 @@ export const PERSISTENT_AGENT_TEMPLATES: ReadonlyArray<PersistentAgentTemplate> 
     defaultName: "Bug Triage",
     defaultRole: "Sorts incoming bugs, reproduces them and routes fixes.",
     emoji: "🐞",
+    sprite: "ember",
     accent: "rose",
     starterSoul: soul(
       "I triage bugs. I turn vague reports into reproducible items with a clear severity and owner.",
@@ -377,6 +395,7 @@ export const PERSISTENT_AGENT_TEMPLATES: ReadonlyArray<PersistentAgentTemplate> 
     defaultName: "QA Lead",
     defaultRole: "Plans and checks testing so changes ship with confidence.",
     emoji: "🧪",
+    sprite: "owl",
     accent: "violet",
     starterSoul: soul(
       "I lead quality. I decide what needs testing, make sure it gets tested, and report what I found plainly.",
@@ -389,6 +408,7 @@ export const PERSISTENT_AGENT_TEMPLATES: ReadonlyArray<PersistentAgentTemplate> 
     defaultName: "New Agent",
     defaultRole: "",
     emoji: "✨",
+    sprite: "droplet",
     accent: "slate",
     starterSoul: soul(
       "I am a persistent agent for this workspace. My role will be refined as we work together.",
