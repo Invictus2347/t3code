@@ -42,6 +42,7 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import * as PersistentAgentService from "../agents/PersistentAgentService.ts";
 import {
   withCheckpointRestoreReservation,
   withWorkspaceLease,
@@ -555,6 +556,10 @@ function makeLocalCommandHarness(input: {
   readonly failReadsAfterRunning?: boolean;
   readonly missingProviderSession?: boolean;
   readonly recoveryReadFailure?: string;
+  readonly persistentAgents?: Partial<PersistentAgentService.PersistentAgentService["Service"]>;
+  readonly compactSession?: boolean;
+  readonly promptCommandHandled?: boolean;
+  readonly startTurnFailure?: ProviderAdapter.ProviderAdapterV2Error;
   readonly previousTurn?: {
     readonly runStatus: "failed" | "completed" | "interrupted";
     readonly turnStatus: "running" | "completed" | "interrupted";
@@ -1221,7 +1226,9 @@ function makeLocalCommandHarness(input: {
       ),
     ensureThread: fallbackEnsureThread,
   };
-  const startTurn = vi.fn((_turn: ProviderAdapter.ProviderAdapterV2TurnInput) => Effect.void);
+  const startTurn = vi.fn((_turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+    input.startTurnFailure === undefined ? Effect.void : Effect.fail(input.startTurnFailure),
+  );
   const sideChatThread = {
     ...providerThread,
     nativeThreadRef: {
@@ -1240,6 +1247,7 @@ function makeLocalCommandHarness(input: {
     resumeThread: () => Effect.succeed(sideChatThread),
     forkThread,
     startTurn,
+    ...(input.compactSession ? { compactThread: startTurn } : {}),
     resumeTurn: input.nativeResumeUnsupported
       ? undefined
       : (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
@@ -1283,12 +1291,14 @@ function makeLocalCommandHarness(input: {
     ) => Effect.Effect<void, RunExecutionService.RunExecutionServiceV2Error>
   >((runInput) =>
     input.sideChat !== undefined
-      ? (runInput.resume
-          ? runInput.session.resumeTurn!({
-              ...runInput,
-              messageId: runInput.message.messageId,
-            } as never)
-          : runInput.session.startTurn(runInput as never)
+      ? (input.compactSession && runInput.session.compactThread !== undefined
+          ? runInput.session.compactThread(runInput as never)
+          : runInput.resume
+            ? runInput.session.resumeTurn!({
+                ...runInput,
+                messageId: runInput.message.messageId,
+              } as never)
+            : runInput.session.startTurn(runInput as never)
         ).pipe(Effect.orDie)
       : input.failReadsAfterRunning === true || input.previousTurn !== undefined
         ? Effect.suspend(() =>
@@ -1306,7 +1316,7 @@ function makeLocalCommandHarness(input: {
   );
   const tryHandlePromptCommand = vi.fn(() =>
     input.logoutFailure === undefined
-      ? Effect.succeed(true)
+      ? Effect.succeed(input.promptCommandHandled ?? true)
       : Effect.fail(
           new ProviderSetupError({
             instanceId: oldInstanceId,
@@ -1523,6 +1533,9 @@ function makeLocalCommandHarness(input: {
         Layer.mock(RuntimePolicy.RuntimePolicyV2)({
           resolve: resolveRuntimePolicy,
         }),
+        input.persistentAgents === undefined
+          ? Layer.empty
+          : Layer.mock(PersistentAgentService.PersistentAgentService)(input.persistentAgents),
       ),
     ),
   );
@@ -2313,6 +2326,145 @@ effectIt.effect.each([
           delivery: { nativeThreadId: "side-chat-native", status: "inline" },
         },
       ]);
+    }),
+);
+
+effectIt.effect.each([{ refused: false }, { refused: true }] as const)(
+  "prepends a persistent agent's context to its chat turn and forgets it when the provider refuses the prompt: %j",
+  ({ refused }) =>
+    Effect.gen(function* () {
+      const rollback = vi.fn(() => undefined);
+      const buildTurnContext = vi.fn(() =>
+        Effect.succeed({ text: "AGENT_PREAMBLE", rollback: Effect.sync(rollback) }),
+      );
+      const harness = makeLocalCommandHarness({
+        text: "Plan the week",
+        // Already delivered, so the agent context is the turn's only pending context.
+        sideChat: { contextRun: "delivered" },
+        persistentAgents: {
+          findByThreadId: () => Effect.succeed({} as never),
+          buildTurnContext,
+        },
+        ...(refused
+          ? {
+              startTurnFailure: new ProviderAdapter.ProviderAdapterTurnStartError({
+                driver: ProviderDriverKind.make("codex"),
+                threadId: ThreadId.make("thread-native-account-command"),
+                providerThreadId: ProviderThreadId.make("new-provider-thread"),
+                runId: RunId.make("run-native-account-command"),
+                refusedBeforePrompt: true,
+              }),
+            }
+          : {}),
+      });
+
+      yield* Effect.exit(harness.start);
+
+      expect(buildTurnContext).toHaveBeenCalledWith({
+        threadId: "thread-native-account-command",
+        nativeThreadId: "side-chat-native",
+      });
+      expect(harness.startTurn.mock.calls.map(([turn]) => turn.message.text)).toEqual([
+        withInlineContext("AGENT_PREAMBLE", "Plan the week"),
+      ]);
+      expect(rollback).toHaveBeenCalledTimes(refused ? 1 : 0);
+    }),
+);
+
+effectIt.effect(
+  "rolls back persistent agent context when an accepted turn is dropped on terminal and resends it on retry",
+  () =>
+    Effect.gen(function* () {
+      let delivered = false;
+      const rollback = vi.fn(() => {
+        delivered = false;
+      });
+      const buildTurnContext = vi.fn(() =>
+        Effect.sync(() => {
+          const text = delivered ? "" : "AGENT_PREAMBLE";
+          delivered = true;
+          return { text, rollback: Effect.sync(rollback) };
+        }),
+      );
+      const makeHarness = () =>
+        makeLocalCommandHarness({
+          text: "Plan the week",
+          sideChat: { contextRun: "delivered" },
+          persistentAgents: {
+            findByThreadId: () => Effect.succeed({} as never),
+            buildTurnContext,
+          },
+        });
+
+      const first = makeHarness();
+      yield* first.start;
+      expect(first.startTurn.mock.calls.map(([turn]) => turn.message.text)).toEqual([
+        withInlineContext("AGENT_PREAMBLE", "Plan the week"),
+      ]);
+      expect(delivered).toBe(true);
+
+      // Simulate the terminal dropping the prompt after provider acceptance.
+      const runInput = first.startRootRun.mock.calls[0]?.[0];
+      expect(runInput?.loadDroppedInlineHandoffs).toBeDefined();
+      yield* runInput!.loadDroppedInlineHandoffs!();
+      expect(rollback).toHaveBeenCalledTimes(1);
+      expect(delivered).toBe(false);
+
+      const retry = makeHarness();
+      yield* retry.start;
+      expect(retry.startTurn.mock.calls.map(([turn]) => turn.message.text)).toEqual([
+        withInlineContext("AGENT_PREAMBLE", "Plan the week"),
+      ]);
+      expect(buildTurnContext).toHaveBeenCalledTimes(2);
+    }),
+);
+
+effectIt.effect.each([
+  { label: "slash command", text: "/help", manualContinuation: false, compactSession: false },
+  { label: "compact", text: "/compact", manualContinuation: false, compactSession: true },
+  { label: "native resume", text: "", manualContinuation: true, compactSession: false },
+] as const)(
+  "defers persistent agent context on $label turns until the next ordinary prompted turn",
+  ({ text, manualContinuation, compactSession }) =>
+    Effect.gen(function* () {
+      let delivered = false;
+      const buildTurnContext = vi.fn(() =>
+        Effect.sync(() => {
+          const preamble = delivered ? "" : "AGENT_PREAMBLE";
+          delivered = true;
+          return { text: preamble, rollback: Effect.void };
+        }),
+      );
+      const persistentAgents = {
+        findByThreadId: () => Effect.succeed({} as never),
+        buildTurnContext,
+      };
+
+      const skipped = makeLocalCommandHarness({
+        text,
+        manualContinuation,
+        compactSession,
+        promptCommandHandled: false,
+        previousMessages: ["Earlier prompt"],
+        sideChat: { contextRun: "delivered" },
+        persistentAgents,
+      });
+      yield* skipped.start;
+      expect(buildTurnContext).not.toHaveBeenCalled();
+      expect(delivered).toBe(false);
+      expect(skipped.startTurn).toHaveBeenCalledTimes(1);
+      expect(skipped.startTurn.mock.calls[0]?.[0].message.text).not.toContain("AGENT_PREAMBLE");
+
+      const ordinary = makeLocalCommandHarness({
+        text: "Check status",
+        sideChat: { contextRun: "delivered" },
+        persistentAgents,
+      });
+      yield* ordinary.start;
+      expect(buildTurnContext).toHaveBeenCalledTimes(1);
+      expect(ordinary.startTurn.mock.calls[0]?.[0].message.text).toBe(
+        withInlineContext("AGENT_PREAMBLE", "Check status"),
+      );
     }),
 );
 

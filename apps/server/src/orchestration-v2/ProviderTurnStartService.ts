@@ -40,6 +40,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as ServerConfig from "../config.ts";
+import * as PersistentAgentService from "../agents/PersistentAgentService.ts";
 import {
   CLAUDE_PROVIDER,
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
@@ -437,6 +438,10 @@ export const layer: Layer.Layer<
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    // Optional so runtimes without persistent agents (tests, CLI) start turns unchanged.
+    const persistentAgents = yield* Effect.serviceOption(
+      PersistentAgentService.PersistentAgentService,
+    );
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -2612,6 +2617,8 @@ export const layer: Layer.Layer<
       });
       let inlineDeliveredHandoffs: ReadonlyArray<OrchestrationV2ContextHandoff> = [];
       let promptDroppedOnTerminal = false;
+      // Forgets the agent context this turn sent, so a dropped or refused prompt resends it.
+      let rollbackAgentContext: Effect.Effect<void> = Effect.void;
       const inlineDeliveryLock = yield* Semaphore.make(1);
       // A turn recovered in a fresh native session delivers to that session instead.
       let deliveryTarget = {
@@ -2643,6 +2650,15 @@ export const layer: Layer.Layer<
             persist: persistHandoff,
           });
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
+          // A persistent agent's chat carries its preamble once per native thread, then changes only.
+          const agentContext =
+            compact || slashCommand || turnInput.resume || Option.isNone(persistentAgents)
+              ? { text: "", rollback: Effect.void }
+              : yield* persistentAgents.value.buildTurnContext({
+                  threadId: projection.thread.id,
+                  nativeThreadId: targetThread.nativeThreadRef?.nativeId ?? targetThread.id,
+                });
+          rollbackAgentContext = agentContext.rollback;
           const start = compact ? session.compactThread! : session.startTurn;
           // Like history, the side chat context waits for a turn that sends a prompt.
           const sideChatContext =
@@ -2658,7 +2674,7 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          const context = [agentContext.text, delivery.context, sideChatContext, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -2704,11 +2720,15 @@ export const layer: Layer.Layer<
             // Clear pending handoff markers for refused prompts so the next turn retains the native session.
             Effect.tapError((error) =>
               refusedBeforePrompt(error) || nativeSessionLoadFailed(error)
-                ? delivery.unsent.pipe(
-                    Effect.catchCause(() =>
-                      Effect.logWarning("Failed to restore unsent context handoffs", {
-                        runId: run.id,
-                      }),
+                ? agentContext.rollback.pipe(
+                    Effect.andThen(
+                      delivery.unsent.pipe(
+                        Effect.catchCause(() =>
+                          Effect.logWarning("Failed to restore unsent context handoffs", {
+                            runId: run.id,
+                          }),
+                        ),
+                      ),
                     ),
                   )
                 : Effect.void,
@@ -2879,9 +2899,14 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      // An agent's chat goes through delivery too, so its turns carry the agent context.
+      const persistentAgentThread =
+        Option.isSome(persistentAgents) &&
+        (yield* persistentAgents.value.findByThreadId(projection.thread.id)) !== null;
+      const deliverySession =
+        carriesPendingContext || persistentAgentThread
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,
@@ -2925,7 +2950,7 @@ export const layer: Layer.Layer<
             Effect.sync(() => {
               promptDroppedOnTerminal = true;
               return inlineDeliveredHandoffs;
-            }),
+            }).pipe(Effect.tap(() => rollbackAgentContext)),
           ),
         loadUnsettledWork: runControls.loadUnsettledWork,
         message: {

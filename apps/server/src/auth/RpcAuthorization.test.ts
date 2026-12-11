@@ -22,6 +22,7 @@ import {
   CommandId,
   MessageId,
   ORCHESTRATION_V2_WS_METHODS,
+  PersistentAgentId,
   RunId,
   WS_METHODS,
   WsRpcGroup,
@@ -171,6 +172,73 @@ it.effect("refuses factory reads to a session without orchestration:read", () =>
     expect(yield* reader[WS_METHODS.factoryKanbananaBoard]({})).toEqual(board);
     expect(yield* reader[WS_METHODS.factoryReadHandoffDraft](draftInput)).toBeNull();
     expect(handled).toEqual(["board", "draft"]);
+  }).pipe(Effect.scoped),
+);
+
+it("lets thread readers see persistent agents and only operators change them", () => {
+  for (const method of [
+    WS_METHODS.agentsList,
+    WS_METHODS.agentsGet,
+    WS_METHODS.agentsReadTopic,
+    WS_METHODS.agentsOverview,
+  ]) {
+    expect(RPC_REQUIRED_SCOPES[method]).toBe(AuthOrchestrationReadScope);
+  }
+  for (const method of [
+    WS_METHODS.agentsCreate,
+    WS_METHODS.agentsUpdate,
+    WS_METHODS.agentsDelete,
+    WS_METHODS.agentsAttachThread,
+    WS_METHODS.agentsWriteSoul,
+    WS_METHODS.agentsMutateMemory,
+    WS_METHODS.agentsWriteTopic,
+    WS_METHODS.agentsUpsertItem,
+    WS_METHODS.agentsAnswerItem,
+    WS_METHODS.agentsDeleteItem,
+  ]) {
+    expect(RPC_REQUIRED_SCOPES[method]).toBe(AuthOrchestrationOperateScope);
+  }
+});
+
+it.effect("refuses persistent agent deletes to a read-only session", () =>
+  Effect.gen(function* () {
+    const tested = [WS_METHODS.agentsList, WS_METHODS.agentsDelete] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const handled: string[] = [];
+    const handlers = Layer.mergeAll(
+      group.toLayerHandler(WS_METHODS.agentsList, () =>
+        Effect.sync(() => handled.push("list")).pipe(Effect.as({ agents: [] })),
+      ),
+      group.toLayerHandler(WS_METHODS.agentsDelete, () =>
+        Effect.sync(() => {
+          handled.push("delete");
+        }),
+      ),
+    );
+    const deleteInput = { agentId: PersistentAgentId.make("agent-1") };
+
+    const reader = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+    );
+    expect(yield* reader[WS_METHODS.agentsList]({})).toEqual({ agents: [] });
+    expect(yield* reader[WS_METHODS.agentsDelete](deleteInput).pipe(Effect.flip)).toMatchObject({
+      _tag: "EnvironmentAuthorizationError",
+      requiredPermission: AuthOrchestrationOperateScope,
+    });
+    expect(handled).toEqual(["list"]);
+
+    const operator = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationOperateScope])),
+      ),
+    );
+    yield* operator[WS_METHODS.agentsDelete](deleteInput);
+    expect(handled).toEqual(["list", "delete"]);
   }).pipe(Effect.scoped),
 );
 

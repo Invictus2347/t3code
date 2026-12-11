@@ -308,6 +308,7 @@ import * as IssueService from "./issue/IssueService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as IssueTrackerConnections from "./issue/IssueTrackerConnections.ts";
 import * as FactoryService from "./factory/FactoryService.ts";
+import * as PersistentAgentService from "./agents/PersistentAgentService.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
 import { listLinkedPullRequestThreads } from "./pullRequest/linkedThreads.ts";
 import { pullRequestSyncKey } from "./pullRequest/pullRequestSyncKey.ts";
@@ -2056,6 +2057,7 @@ export const layerWsRpc = (
       const threadIssues = yield* ThreadIssueService.ThreadIssueService;
       const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
       const factory = yield* FactoryService.FactoryService;
+      const persistentAgents = yield* PersistentAgentService.PersistentAgentService;
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
@@ -2662,6 +2664,20 @@ export const layerWsRpc = (
         [WS_METHODS.factoryKanbananaHealth]: () => factory.kanbananaHealth,
         [WS_METHODS.factoryKanbananaBoard]: (input) => factory.kanbananaBoard(input),
         [WS_METHODS.factoryReadHandoffDraft]: (input) => factory.readHandoffDraft(input),
+        [WS_METHODS.agentsList]: () => persistentAgents.list(),
+        [WS_METHODS.agentsGet]: (input) => persistentAgents.get(input),
+        [WS_METHODS.agentsCreate]: (input) => persistentAgents.create(input),
+        [WS_METHODS.agentsUpdate]: (input) => persistentAgents.update(input),
+        [WS_METHODS.agentsDelete]: (input) => persistentAgents.delete(input),
+        [WS_METHODS.agentsAttachThread]: (input) => persistentAgents.attachThread(input),
+        [WS_METHODS.agentsWriteSoul]: (input) => persistentAgents.writeSoul(input),
+        [WS_METHODS.agentsMutateMemory]: (input) => persistentAgents.mutateMemory(input),
+        [WS_METHODS.agentsReadTopic]: (input) => persistentAgents.readTopic(input),
+        [WS_METHODS.agentsWriteTopic]: (input) => persistentAgents.writeTopic(input),
+        [WS_METHODS.agentsUpsertItem]: (input) => persistentAgents.upsertItem(input),
+        [WS_METHODS.agentsAnswerItem]: (input) => persistentAgents.answerItem(input),
+        [WS_METHODS.agentsDeleteItem]: (input) => persistentAgents.deleteItem(input),
+        [WS_METHODS.agentsOverview]: (input) => persistentAgents.overview(input),
         [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command) =>
           Effect.annotateCurrentSpan({
             "orchestration_v2.command_id": command.commandId,
@@ -4710,6 +4726,7 @@ export const layer = Layer.unwrap(
     const pullRequests = yield* PullRequestService.PullRequestService;
     const issues = yield* IssueService.IssueService;
     const factory = yield* FactoryService.FactoryService;
+    const persistentAgents = yield* PersistentAgentService.PersistentAgentService;
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
@@ -4814,7 +4831,13 @@ export const layer = Layer.unwrap(
               // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
               Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
               Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
-              Layer.provide(Layer.succeed(FactoryService.FactoryService, factory)),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(FactoryService.FactoryService, factory),
+                  // The runtime's instance: turn start and /mcp read the same thread-to-agent index.
+                  Layer.succeed(PersistentAgentService.PersistentAgentService, persistentAgents),
+                ),
+              ),
               Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
               Layer.provide(
                 Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
