@@ -66,6 +66,7 @@ import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as PersistentAgentService from "../agents/PersistentAgentService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
@@ -353,6 +354,13 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
     ),
   ),
 );
+// Holds the thread-to-agent index and what each native thread was sent. layerProduction provides
+// this one reference beneath the runtime, so turn start, WebSocket, and /mcp share an instance.
+const layerPersistentAgentProvided = PersistentAgentService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(ProjectionStore.layer, ProjectStore.layer, layerScheduledTaskProvided),
+  ),
+);
 const layerThreadWorkspaceServiceProvided = ThreadWorkspaceService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -481,6 +489,8 @@ export const layerProduction = Layer.mergeAll(
   layerThreadWorktreeRestore,
   EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
 ).pipe(
+  // Built before the runtime: turn start reads it optionally from the context it is built in.
+  Layer.provideMerge(layerPersistentAgentProvided),
   Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),
   Layer.provideMerge(layerProjectService),
   Layer.provide(Scheduler.layer),

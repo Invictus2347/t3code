@@ -1,4 +1,5 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, PersistentAgentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -15,6 +16,8 @@ const entities = vi.hoisted(() => ({
   projects: [] as ReadonlyArray<Project>,
   threads: [] as ReadonlyArray<Thread>,
   activeThread: undefined as Thread | undefined,
+  primaryEnvironmentId: "local" as string | null,
+  agentsByEnvironment: new Map<string, unknown>(),
   handleNewThread: vi.fn(async () => undefined),
 }));
 vi.mock("../state/server", async (original) => {
@@ -47,6 +50,20 @@ vi.mock("../state/entities", async (original) => ({
   useProjects: () => entities.projects,
   useVisibleThreadShells: () => entities.threads,
 }));
+vi.mock("../state/environments", async (original) => ({
+  ...(await original<typeof import("../state/environments")>()),
+  usePrimaryEnvironmentId: () => entities.primaryEnvironmentId,
+}));
+vi.mock("../state/agents", async (original) => {
+  const actual = await original<typeof import("../state/agents")>();
+  const { AsyncResult: R, Atom: A } = await import("effect/reactivity");
+  const fallback = A.make(R.success({ agents: [] }));
+  return {
+    ...actual,
+    agentsListAtom: ({ environmentId }: { readonly environmentId: string }) =>
+      entities.agentsByEnvironment.get(environmentId) ?? fallback,
+  };
+});
 
 function setup(state: Partial<typeof entities> = {}) {
   // Earlier browser test files share this origin's localStorage; a remembered project
@@ -56,6 +73,8 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.projects = state.projects ?? [];
   entities.threads = state.threads ?? [];
   entities.activeThread = state.activeThread;
+  entities.primaryEnvironmentId = state.primaryEnvironmentId ?? "local";
+  entities.agentsByEnvironment = state.agentsByEnvironment ?? new Map();
   entities.handleNewThread.mockClear();
 }
 
@@ -186,5 +205,74 @@ describe("CommandPalette open intents", () => {
     const option = page.getByRole("option", { name: /Scratchpad investigation/ });
     await expect.element(option).toBeVisible();
     await expect.element(option.getByText("Remote")).toBeVisible();
+  });
+
+  it("shows Open Agent Home for an active thread on another environment and labels chatless agents as Set up", async () => {
+    const localEnv = EnvironmentId.make("local");
+    const remoteEnv = EnvironmentId.make("remote");
+    const remoteThreadId = ThreadId.make("remote-pm-chat");
+    const makeAgentSummary = (id: string, name: string, chatId: ThreadId | null) => ({
+      agent: {
+        id: PersistentAgentId.make(id),
+        slug: id,
+        name,
+        role: "",
+        avatar: { emoji: "🧭", accent: "blue" as const },
+        projectIds: [],
+        primaryProjectId: null,
+        defaultModelSelection: null,
+        runtimeMode: "full-access" as const,
+        isolateWorkersInWorktrees: true,
+        paused: false,
+        primaryThreadId: chatId,
+        threadIds: chatId === null ? [] : [chatId],
+        order: 0,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+      needsYouCount: 0,
+      workingItemCount: 0,
+      openItemCount: 0,
+      memoryLineCount: 0,
+      topicCount: 0,
+      soulPreview: null,
+    });
+
+    setup({
+      primaryEnvironmentId: localEnv,
+      activeThread: makeThreadFixture({
+        id: remoteThreadId,
+        environmentId: remoteEnv,
+        projectId: ProjectId.make("remote-proj"),
+        title: "Remote PM Chat",
+        branch: null,
+      }),
+      agentsByEnvironment: new Map([
+        [
+          localEnv,
+          Atom.make(
+            AsyncResult.success({ agents: [makeAgentSummary("local-pm", "Unstarted Bot", null)] }),
+          ),
+        ],
+        [
+          remoteEnv,
+          Atom.make(
+            AsyncResult.success({
+              agents: [makeAgentSummary("remote-pm", "Remote PM", remoteThreadId)],
+            }),
+          ),
+        ],
+      ]),
+    });
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+
+    openCommandPalette({ query: "Agent Home" });
+    await expect.element(page.getByRole("option", { name: "Open Agent Home" })).toBeVisible();
+
+    openCommandPalette({ query: "Unstarted Bot" });
+    await expect.element(page.getByRole("option", { name: "Set up Unstarted Bot" })).toBeVisible();
+    await expect
+      .element(page.getByRole("option", { name: "Talk to Unstarted Bot" }))
+      .not.toBeInTheDocument();
   });
 });

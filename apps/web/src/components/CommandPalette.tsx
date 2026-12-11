@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { findAgentForThread } from "./agents/agentTemplates";
 import { openCouncilLaunchDialog } from "./council/councilLaunch";
 import { openFactoryHandoffDialog } from "./factory/factoryHandoff";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -58,6 +59,7 @@ import {
   type FilesystemBrowseResult,
   SourceControlProviderKind,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
+  type PersistentAgentSummary,
   type Project,
   resolveEnvironmentMachineKind,
   type ScopedProjectRef,
@@ -66,6 +68,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -75,6 +78,7 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  HouseIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
@@ -134,6 +138,12 @@ import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
+import {
+  agentsListAtom,
+  openCreateAgentDialog,
+  openEditAgentDialog,
+  requestOpenAgentHomePanel,
+} from "../state/agents";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
@@ -312,6 +322,7 @@ import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
+const EMPTY_AGENT_SUMMARIES: ReadonlyArray<PersistentAgentSummary> = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
 const NEW_THREAD_IN_GROUP = "projects";
 const latestProjectOpen = new Map<DraftId | null, symbol>();
@@ -882,6 +893,23 @@ function OpenCommandPaletteDialog(props: {
   const currentProjectEnvironmentId =
     activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null;
   const currentProjectId = activeThread?.projectId ?? activeDraftThread?.projectId ?? null;
+  const agentEnvironmentId = primaryEnvironmentId ?? currentProjectEnvironmentId;
+  const agentsQuery = useEnvironmentQuery(
+    agentEnvironmentId === null
+      ? null
+      : agentsListAtom({ environmentId: agentEnvironmentId, input: {} }),
+  );
+  const agentSummaries = agentsQuery.data?.agents ?? EMPTY_AGENT_SUMMARIES;
+  const activeThreadEnvironmentId = activeThread?.environmentId ?? null;
+  const activeThreadAgentsQuery = useEnvironmentQuery(
+    activeThreadEnvironmentId !== null && activeThreadEnvironmentId !== agentEnvironmentId
+      ? agentsListAtom({ environmentId: activeThreadEnvironmentId, input: {} })
+      : null,
+  );
+  const activeThreadAgentSummaries =
+    activeThreadEnvironmentId === agentEnvironmentId
+      ? agentSummaries
+      : (activeThreadAgentsQuery.data?.agents ?? EMPTY_AGENT_SUMMARIES);
   const scratchTargetEnvironmentId = scratchEnvironmentId(currentProjectEnvironmentId);
   const supportsTriage = (environmentId: EnvironmentId | null) =>
     environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
@@ -1753,6 +1781,67 @@ function OpenCommandPaletteDialog(props: {
       icon: <PackageCheckIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         openFactoryHandoffDialog({ threadRef });
+      },
+    });
+  }
+  if (agentEnvironmentId !== null) {
+    const environmentId = agentEnvironmentId;
+    actionItems.push({
+      kind: "action",
+      value: "action:new-persistent-agent",
+      searchTerms: ["agent", "persistent", "project manager", "pm", "new", "create"],
+      title: gt`New project manager agent`,
+      icon: <BotIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openCreateAgentDialog({
+          environmentId,
+          initialProjectId: currentProjectEnvironmentId === environmentId ? currentProjectId : null,
+        });
+      },
+    });
+    for (const { agent } of agentSummaries) {
+      // Builds before primary chats were tracked list only the chats attached later.
+      const chatId = agent.primaryThreadId ?? agent.threadIds.at(-1) ?? null;
+      actionItems.push({
+        kind: "action",
+        value: `action:talk-to-agent:${agent.id}`,
+        searchTerms: [
+          "agent",
+          ...(chatId === null ? ["setup"] : ["talk", "chat"]),
+          "project manager",
+          agent.name,
+        ],
+        title:
+          chatId === null
+            ? gt`Set up ${{ name: agent.name }}`
+            : gt`Talk to ${{ name: agent.name }}`,
+        icon: <BotIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          if (chatId === null) {
+            openEditAgentDialog({ environmentId, agentId: agent.id });
+            return;
+          }
+          await navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(scopeThreadRef(environmentId, chatId)),
+          });
+        },
+      });
+    }
+  }
+  if (
+    activeThread != null &&
+    findAgentForThread(activeThreadAgentSummaries, activeThread.id) !== null
+  ) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:open-agent-home",
+      searchTerms: ["agent", "home", "needs you", "schedules", "memory", "soul"],
+      title: gt`Open Agent Home`,
+      icon: <HouseIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        requestOpenAgentHomePanel(threadRef);
       },
     });
   }

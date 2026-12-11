@@ -118,6 +118,8 @@ import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
+import { SidebarAgentsSection } from "./agents/SidebarAgentsSection";
+import { collectAgentOwnedThreadKeys } from "./agents/agentTemplates";
 import {
   buildProjectGroups,
   groupIconFallbacks,
@@ -168,7 +170,9 @@ import {
   useServerConfigs,
   useQuietThreadShells,
 } from "../state/entities";
+import { agentsListAtom } from "../state/agents";
 import { environmentPresentations } from "../state/presentation";
+import { useEnvironmentQuery } from "../state/query";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
@@ -367,6 +371,7 @@ export const sidebarProviderEntriesAtom = Atom.make((get) => {
 const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
 const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
 const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
+const EMPTY_THREAD_KEYS: ReadonlySet<string> = new Set();
 
 const REVEAL_ROW_CLASS_NAME =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
@@ -1157,7 +1162,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const threads = useQuietThreadShells(isSearchingThreads);
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
-  const listedThreads =
+  const agentsQuery = useEnvironmentQuery(
+    primaryEnvironmentId === null
+      ? null
+      : agentsListAtom({ environmentId: primaryEnvironmentId, input: {} }),
+  );
+  // A persistent agent's chats live in the Agents section; search still finds them.
+  const agentOwnedKeys =
+    primaryEnvironmentId === null || agentsQuery.data === null
+      ? EMPTY_THREAD_KEYS
+      : collectAgentOwnedThreadKeys(primaryEnvironmentId, agentsQuery.data.agents);
+  const launchingThreads =
     promotingDraftThreadKeys.length === 0
       ? threads
       : threads.map((thread) =>
@@ -1165,6 +1180,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? asLaunchingThread(thread)
             : thread,
         );
+  const listedThreads =
+    isSearchingThreads || agentOwnedKeys.size === 0
+      ? launchingThreads
+      : launchingThreads.filter((thread) => !agentOwnedKeys.has(threadShellKey(thread)));
   const routeRowThreadKey =
     routeThreadRef === null
       ? null
@@ -1196,7 +1215,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     // An unsent draft's key names no thread, so it never scans the list.
     findThread: (key) =>
-      key === routeRowThreadKey
+      key === routeRowThreadKey && !agentOwnedKeys.has(key)
         ? threads.find((candidate) => threadShellKey(candidate) === key)
         : undefined,
   });
@@ -3559,6 +3578,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          {!isSearchingThreads ? (
+            <SidebarAgentsSection
+              initialProjectId={scopedProjectGroups[0]?.memberProjectRefs[0]?.projectId ?? null}
+            />
+          ) : null}
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <DndContext
