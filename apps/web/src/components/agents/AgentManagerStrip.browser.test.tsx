@@ -180,14 +180,38 @@ it("opens a worker thread from its chip", async () => {
   expect(screen.router!.state.location.pathname).toBe("/env/w-1");
 });
 
-it("keeps the strip inside a narrow chat at 320px", async () => {
-  setup([summary({ name: "A".repeat(120) })]);
-  const container = document.createElement("div");
-  container.style.width = "320px";
-  await using screen = await render(<AgentManagerStrip threadRef={threadRef} />, { container });
-  await expect.element(screen.getByRole("button", { name: "Agent Home" })).toBeVisible();
-  const strip = container.firstElementChild as HTMLElement;
-  expect(strip.scrollWidth).toBeLessThanOrEqual(container.clientWidth);
+it("keeps tracks separated without overlap across narrow (320px), split (440px), and wide (600px) strips", async () => {
+  const intersects = (a: DOMRect, b: DOMRect) =>
+    !(
+      a.right <= b.left + 1 ||
+      b.right <= a.left + 1 ||
+      a.bottom <= b.top + 1 ||
+      b.bottom <= a.top + 1
+    );
+
+  for (const width of [320, 440, 600]) {
+    setup([summary({ name: "A".repeat(120), paused: true })]);
+    const container = document.createElement("div");
+    container.style.width = `${width}px`;
+    await using screen = await render(<AgentManagerStrip threadRef={threadRef} />, { container });
+    const home = screen.getByRole("button", { name: "Agent Home" });
+    await expect.element(home).toBeVisible();
+    const strip = container.firstElementChild as HTMLElement;
+    expect(strip.scrollWidth, `width=${width}`).toBeLessThanOrEqual(container.clientWidth);
+
+    const needsRect = screen
+      .getByRole("button", { name: "2 needs you" })
+      .element()
+      .getBoundingClientRect();
+    const homeRect = home.element().getBoundingClientRect();
+    const kanbananaRect = screen
+      .getByRole("button", { name: "Kanbanana" })
+      .element()
+      .getBoundingClientRect();
+    expect(intersects(needsRect, homeRect), `needs vs home at ${width}px`).toBe(false);
+    expect(intersects(homeRect, kanbananaRect), `home vs kanbanana at ${width}px`).toBe(false);
+    expect(intersects(needsRect, kanbananaRect), `needs vs kanbanana at ${width}px`).toBe(false);
+  }
 });
 
 it("stays on the current chat when attaching a new chat fails and retries attachment without creating a second thread", async () => {

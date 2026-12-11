@@ -501,7 +501,7 @@ function AgentRows({
               isActive={agent.id === activeAgentId}
               isExpanded={expandable && expanded.has(agent.id)}
               expandable={expandable}
-              busy={busyAgentId === agent.id && agent.primaryThreadId === null}
+              busy={busyAgentId !== null && agent.primaryThreadId === null}
               anyBusy={busyAgentId !== null}
               onOpenAgent={() => void openAgent(agent)}
               onToggleExpanded={() => toggleExpanded(agent.id)}
@@ -668,15 +668,17 @@ function AgentRow({
   }[status];
 
   return (
-    <li className="group/agent-row relative flex flex-col">
-      <div className="relative flex min-w-0 items-center">
+    <li className="relative flex flex-col">
+      <div className="group/agent-row relative flex min-w-0 items-center">
         <button
           type="button"
           data-active={isActive ? "true" : undefined}
           className={cn(
             ROW_CLASS,
             "min-h-8 py-1",
-            expandable ? "pointer-coarse:pe-14" : "pointer-coarse:pe-8",
+            expandable
+              ? "group-hover/agent-row:pe-14 group-focus-within/agent-row:pe-14 group-has-[[data-popup-open]]/agent-row:pe-14 pointer-coarse:pe-14"
+              : "group-hover/agent-row:pe-8 group-focus-within/agent-row:pe-8 group-has-[[data-popup-open]]/agent-row:pe-8 pointer-coarse:pe-8",
             isActive
               ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
               : "group-hover/agent-row:bg-sidebar-row-hover group-hover/agent-row:text-sidebar-foreground",
@@ -724,7 +726,7 @@ function AgentRow({
             />
           </span>
         </button>
-        <div className="absolute inset-y-0 end-1 flex items-center gap-0.5 opacity-0 group-hover/agent-row:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">
+        <div className="absolute inset-y-0 end-1 flex items-center gap-0.5 opacity-0 group-hover/agent-row:opacity-100 group-focus-within/agent-row:opacity-100 has-[[data-popup-open]]:opacity-100 pointer-coarse:opacity-100">
           {expandable ? (
             <Button
               size="icon-micro"

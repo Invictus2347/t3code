@@ -175,6 +175,11 @@ it("shows status, needs-you count and the agent's workers", async () => {
     screen.getByRole("button", { name: "Show chats and workers of Project Manager" }),
   );
   const children = screen.getByRole("list", { name: "Chats and workers of Project Manager" });
+  expect(children.element().closest(".group\\/agent-row")).toBeNull();
+  const overlay = screen.getByRole("button", { name: "Actions for Project Manager" }).element()
+    .parentElement as HTMLElement;
+  expect(overlay.className).toContain("group-focus-within/agent-row:opacity-100");
+  expect(overlay.parentElement?.contains(open.element())).toBe(true);
   const worker = children.getByRole("button", { name: "Open Thread worker" });
   await expect.element(worker).toBeVisible();
   expect(worker.element().textContent).toContain("agent/fix-login");

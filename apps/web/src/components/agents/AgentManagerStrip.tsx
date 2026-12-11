@@ -133,10 +133,10 @@ function AgentStrip(props: {
     <div
       role="group"
       aria-label={gt`Agent ${{ name: agent.name }}`}
-      className="flex w-full min-w-0 flex-col items-center gap-1 border-b border-border bg-background/80 px-3 py-1.5"
+      className="@container/agent-strip flex w-full min-w-0 flex-col items-center gap-1 border-b border-border bg-background/80 px-3 py-1.5"
     >
-      <div className="grid w-full min-w-0 grid-cols-1 items-center gap-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-        <div className="order-2 flex min-w-0 flex-wrap items-center justify-center gap-1.5 sm:order-1 sm:justify-start">
+      <div className="grid w-full min-w-0 grid-cols-1 items-center gap-x-2 gap-y-1 @[560px]/agent-strip:grid-cols-[minmax(9rem,1fr)_fit-content(14rem)_minmax(9rem,1fr)]">
+        <div className="order-2 flex min-w-0 flex-wrap items-center justify-center gap-1.5 empty:hidden @[560px]/agent-strip:order-1 @[560px]/agent-strip:justify-start @[560px]/agent-strip:empty:flex">
           {summary.needsYouCount > 0 ? (
             <Button
               size="xs"
@@ -163,7 +163,7 @@ function AgentStrip(props: {
             </span>
           ) : null}
         </div>
-        <div className="order-1 flex max-w-full min-w-0 justify-center sm:order-2">
+        <div className="order-1 flex max-w-full min-w-0 justify-center @[560px]/agent-strip:order-2">
           <button
             type="button"
             aria-label={gt`Agent Home`}
@@ -179,7 +179,7 @@ function AgentStrip(props: {
             </span>
           </button>
         </div>
-        <div className="order-3 flex min-w-0 items-center justify-center gap-0.5 sm:justify-end">
+        <div className="order-3 flex min-w-0 items-center justify-center gap-0.5 @[560px]/agent-strip:justify-end">
           <SharedTooltipTrigger
             label={gt`Kanbanana`}
             render={
