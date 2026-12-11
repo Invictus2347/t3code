@@ -5,12 +5,9 @@ import type { agentLiveStatus } from "./agentTemplates";
 
 export type AgentSpriteActivity = "idle" | "coding" | "waiting" | "review" | "detached";
 
-interface SpriteRect {
-  readonly id: string;
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
+interface SpritePath {
   readonly fill: string;
+  readonly d: string;
 }
 
 interface SpriteGridSpec {
@@ -19,14 +16,12 @@ interface SpriteGridSpec {
 }
 
 function compilePixelGrid(
-  prefix: string,
   rows: ReadonlyArray<string>,
   palette: Readonly<Record<string, string>>,
   offsetX = 0,
   offsetY = 0,
-): ReadonlyArray<SpriteRect> {
-  const rects: Array<SpriteRect> = [];
-  let seq = 0;
+): ReadonlyArray<SpritePath> {
+  const byFill = new Map<string, Array<string>>();
   for (let y = 0; y < rows.length; y++) {
     const row = rows[y]!;
     let x = 0;
@@ -41,17 +36,17 @@ function compilePixelGrid(
       while (x + run < row.length && row[x + run] === ch) {
         run++;
       }
-      rects.push({
-        id: `${prefix}-${seq++}`,
-        x: x + offsetX,
-        y: y + offsetY,
-        width: run,
-        fill,
-      });
+      const segment = `M${x + offsetX} ${y + offsetY}h${run}v1h-${run}Z`;
+      const existing = byFill.get(fill);
+      if (existing !== undefined) {
+        existing.push(segment);
+      } else {
+        byFill.set(fill, [segment]);
+      }
       x += run;
     }
   }
-  return rects;
+  return Array.from(byFill, ([fill, segments]) => ({ fill, d: segments.join("") }));
 }
 
 const SPRITE_SPECS: Readonly<Record<PersistentAgentSprite, SpriteGridSpec>> = {
@@ -341,48 +336,43 @@ export const AGENT_SPRITE_META: ReadonlyArray<{
   { id: "nullbot", fallbackEmoji: "⚡" },
 ];
 
-const COMPILED_SPRITES: Readonly<Record<PersistentAgentSprite, ReadonlyArray<SpriteRect>>> = {
-  kevin: compilePixelGrid("kevin", SPRITE_SPECS.kevin.rows, SPRITE_SPECS.kevin.palette),
-  spartan: compilePixelGrid("spartan", SPRITE_SPECS.spartan.rows, SPRITE_SPECS.spartan.palette),
-  terminal: compilePixelGrid("terminal", SPRITE_SPECS.terminal.rows, SPRITE_SPECS.terminal.palette),
-  droplet: compilePixelGrid("droplet", SPRITE_SPECS.droplet.rows, SPRITE_SPECS.droplet.palette),
-  ember: compilePixelGrid("ember", SPRITE_SPECS.ember.rows, SPRITE_SPECS.ember.palette),
-  owl: compilePixelGrid("owl", SPRITE_SPECS.owl.rows, SPRITE_SPECS.owl.palette),
-  sprout: compilePixelGrid("sprout", SPRITE_SPECS.sprout.rows, SPRITE_SPECS.sprout.palette),
-  stack: compilePixelGrid("stack", SPRITE_SPECS.stack.rows, SPRITE_SPECS.stack.palette),
-  nullbot: compilePixelGrid("nullbot", SPRITE_SPECS.nullbot.rows, SPRITE_SPECS.nullbot.palette),
+const COMPILED_SPRITES: Readonly<Record<PersistentAgentSprite, ReadonlyArray<SpritePath>>> = {
+  kevin: compilePixelGrid(SPRITE_SPECS.kevin.rows, SPRITE_SPECS.kevin.palette),
+  spartan: compilePixelGrid(SPRITE_SPECS.spartan.rows, SPRITE_SPECS.spartan.palette),
+  terminal: compilePixelGrid(SPRITE_SPECS.terminal.rows, SPRITE_SPECS.terminal.palette),
+  droplet: compilePixelGrid(SPRITE_SPECS.droplet.rows, SPRITE_SPECS.droplet.palette),
+  ember: compilePixelGrid(SPRITE_SPECS.ember.rows, SPRITE_SPECS.ember.palette),
+  owl: compilePixelGrid(SPRITE_SPECS.owl.rows, SPRITE_SPECS.owl.palette),
+  sprout: compilePixelGrid(SPRITE_SPECS.sprout.rows, SPRITE_SPECS.sprout.palette),
+  stack: compilePixelGrid(SPRITE_SPECS.stack.rows, SPRITE_SPECS.stack.palette),
+  nullbot: compilePixelGrid(SPRITE_SPECS.nullbot.rows, SPRITE_SPECS.nullbot.palette),
 };
 
-const COMPILED_ACTIVITY_PROPS: Readonly<Record<AgentSpriteActivity, ReadonlyArray<SpriteRect>>> = {
+const COMPILED_ACTIVITY_PROPS: Readonly<Record<AgentSpriteActivity, ReadonlyArray<SpritePath>>> = {
   idle: [],
-  coding: [
-    ...compilePixelGrid(
-      "coding-laptop",
-      [
-        ".OOOOOOOOOO.",
-        ".OSSSSSSSSO.",
-        ".OSCCCCCCSO.",
-        ".OSSSSSSSSO.",
-        "OLLLLLLLLLLO",
-        "ODDDDDDDDDDO",
-      ],
-      {
-        O: "#101217",
-        S: "#1b2538",
-        C: "#4c77b8",
-        L: "#aeb8c7",
-        D: "#6e788a",
-      },
-      2,
-      11,
-    ),
-    { id: "coding-line-1", x: 4, y: 12, width: 4, fill: "#8ed8ff" },
-    { id: "coding-line-2", x: 9, y: 12, width: 2, fill: "#8ef0d0" },
-    { id: "coding-line-3", x: 4, y: 13, width: 6, fill: "#5b9dff" },
-  ],
+  coding: compilePixelGrid(
+    [
+      ".OOOOOOOOOO.",
+      ".OSBBBSMMSO.",
+      ".OSCCCCCSSO.",
+      ".OSSSSSSSSO.",
+      "OLLLLLLLLLLO",
+      "ODDDDDDDDDDO",
+    ],
+    {
+      O: "#101217",
+      S: "#1b2538",
+      B: "#8ed8ff",
+      M: "#8ef0d0",
+      C: "#5b9dff",
+      L: "#aeb8c7",
+      D: "#6e788a",
+    },
+    2,
+    11,
+  ),
   waiting: compilePixelGrid(
-    "waiting-badge",
-    [".OOOOO.", "OBWWWBO", "OBBBWBO", "OBBWWBO", "OBBWBBO", "OBBBBBO", "OBBWBBO", ".OOOOO."],
+    [".OOOOO.", "OBWWWBO", "OBBBWBO", "OBBWWBO", "OBBBBBO", "OBBWBBO", ".OOOOO."],
     {
       O: "#12151e",
       B: "#4c77b8",
@@ -392,7 +382,6 @@ const COMPILED_ACTIVITY_PROPS: Readonly<Record<AgentSpriteActivity, ReadonlyArra
     -2,
   ),
   review: compilePixelGrid(
-    "review-badge",
     [".OOOOO.", "OGGGGGO", "OGGGWGO", "OGWGWGO", "OGGWGGO", "OGGGGGO", ".OOOOO."],
     {
       O: "#101a14",
@@ -403,8 +392,7 @@ const COMPILED_ACTIVITY_PROPS: Readonly<Record<AgentSpriteActivity, ReadonlyArra
     -2,
   ),
   detached: compilePixelGrid(
-    "detached-badge",
-    [".OOOOO.", "OAWWWAO", "OAAAWAO", "OAAWWAO", "OAAWAAO", "OAAAAAO", "OAAWAAO", ".OOOOO."],
+    [".OOOOO.", "OAAAAAO", "OAWAWAO", "OAWAWAO", "OAWAWAO", "OAAAAAO", ".OOOOO."],
     {
       O: "#1d160e",
       A: "#c78b36",
@@ -461,15 +449,14 @@ export function AgentSprite({
   readonly activity?: AgentSpriteActivity;
   readonly className?: string;
 }) {
-  const bodyRects = COMPILED_SPRITES[sprite];
-  const propRects = COMPILED_ACTIVITY_PROPS[activity];
-  const viewBox = activity === "idle" ? "-1 -1 18 18" : "-2 -2 20 20";
+  const bodyPaths = COMPILED_SPRITES[sprite];
+  const propPaths = COMPILED_ACTIVITY_PROPS[activity];
 
   return (
     <svg
       width={size}
       height={size}
-      viewBox={viewBox}
+      viewBox="-2 -2 20 20"
       fill="none"
       shapeRendering="crispEdges"
       aria-hidden="true"
@@ -478,28 +465,14 @@ export function AgentSprite({
       className={cn("inline-block shrink-0 overflow-visible", className)}
     >
       <g>
-        {bodyRects.map((rect) => (
-          <rect
-            key={rect.id}
-            x={rect.x}
-            y={rect.y}
-            width={rect.width}
-            height={1}
-            fill={rect.fill}
-          />
+        {bodyPaths.map((path) => (
+          <path key={path.fill} d={path.d} fill={path.fill} />
         ))}
       </g>
-      {propRects.length > 0 ? (
+      {propPaths.length > 0 ? (
         <g>
-          {propRects.map((rect) => (
-            <rect
-              key={rect.id}
-              x={rect.x}
-              y={rect.y}
-              width={rect.width}
-              height={1}
-              fill={rect.fill}
-            />
+          {propPaths.map((path) => (
+            <path key={path.fill} d={path.d} fill={path.fill} />
           ))}
         </g>
       ) : null}

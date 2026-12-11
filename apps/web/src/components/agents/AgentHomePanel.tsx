@@ -9,7 +9,6 @@ import {
   type PersistentAgentManagedThread,
   type PersistentAgentOverview,
   type PersistentAgentSummary,
-  type ProjectId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
@@ -152,14 +151,21 @@ function AgentHome(props: {
   const detail = detailQuery.data;
   const overview = overviewQuery.data;
   const projectId = agent.primaryProjectId ?? agent.projectIds[0] ?? null;
+  const needsYou = (detail?.items ?? []).filter((item) => item.status === "needs_you");
+  const approvals = (overview?.managedThreads ?? []).filter((thread) => thread.hasPendingApproval);
   const hasActiveWorker = (overview?.managedThreads ?? []).some(
     (thread) => thread.isChildWorker && ACTIVE_STATUSES.has(thread.status),
   );
+  const needsYouCount = detail === null ? summary.needsYouCount : needsYou.length;
+  const workingCount =
+    detail === null
+      ? summary.workingItemCount
+      : detail.items.filter((item) => item.status === "working").length;
   const status = agent.paused
     ? "paused"
-    : summary.needsYouCount > 0
+    : needsYouCount > 0 || approvals.length > 0
       ? "needs-you"
-      : summary.workingItemCount > 0 || hasActiveWorker
+      : workingCount > 0 || hasActiveWorker
         ? "working"
         : "idle";
   const statusLabel = {
@@ -173,8 +179,6 @@ function AgentHome(props: {
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
     });
-  const needsYou = (detail?.items ?? []).filter((item) => item.status === "needs_you");
-  const approvals = (overview?.managedThreads ?? []).filter((thread) => thread.hasPendingApproval);
   const labels: Record<AgentHomeTab, string> = {
     "needs-you": gt`Needs you`,
     work: gt`Work`,
@@ -182,7 +186,10 @@ function AgentHome(props: {
     memory: gt`Memory`,
   };
   const counts: Partial<Record<AgentHomeTab, number>> = {
-    "needs-you": detail === null ? summary.needsYouCount : needsYou.length + approvals.length,
+    "needs-you":
+      detail === null && overview === null
+        ? summary.needsYouCount
+        : needsYouCount + approvals.length,
   };
 
   return (
@@ -208,11 +215,26 @@ function AgentHome(props: {
               <Badge variant="warning" size="sm">
                 {gt`Paused`}
               </Badge>
-            ) : null}
+            ) : (
+              <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    status === "needs-you"
+                      ? "bg-destructive"
+                      : status === "working"
+                        ? "bg-warning"
+                        : "bg-success",
+                  )}
+                />
+                <span>{statusLabel}</span>
+              </span>
+            )}
           </div>
-          <p className="max-w-full truncate text-xs text-muted-foreground">
-            {agent.role ? agent.role : statusLabel}
-          </p>
+          {agent.role ? (
+            <p className="max-w-full truncate text-xs text-muted-foreground">{agent.role}</p>
+          ) : null}
         </div>
         <div className="flex max-w-full min-w-0 flex-wrap items-center justify-center gap-1">
           <Button
@@ -231,6 +253,18 @@ function AgentHome(props: {
             <FactoryIcon aria-hidden className="size-3.5" />
             {gt`Factory`}
           </Button>
+          {projectId !== null ? (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                openCouncilLaunchDialog({ environmentId: threadRef.environmentId, projectId })
+              }
+            >
+              <UsersIcon aria-hidden className="size-3.5" />
+              {gt`Council`}
+            </Button>
+          ) : null}
           <Button size="xs" variant="outline" onClick={() => setTab("memory")}>
             <BookOpenIcon aria-hidden className="size-3.5" />
             {gt`Soul`}
@@ -335,7 +369,6 @@ function AgentHome(props: {
           <WorkTab
             threadRef={threadRef}
             agentId={agent.id}
-            projectId={projectId}
             items={detail.items}
             threads={overview?.managedThreads ?? []}
             jumpTo={jumpTo}
@@ -570,13 +603,12 @@ const WORK_GROUPS: ReadonlyArray<PersistentAgentItemStatus> = [
 function WorkTab(props: {
   readonly threadRef: ScopedThreadRef;
   readonly agentId: PersistentAgentId;
-  readonly projectId: ProjectId | null;
   readonly items: ReadonlyArray<PersistentAgentItem>;
   readonly threads: ReadonlyArray<PersistentAgentManagedThread>;
   readonly jumpTo: JumpTo;
 }) {
   const gt = useGT();
-  const { threadRef, agentId, projectId } = props;
+  const { threadRef, agentId } = props;
   const upsertItem = useAtomCommand(agentCommands.upsertItem, { reportFailure: false });
   const deleteItem = useAtomCommand(agentCommands.deleteItem, { reportFailure: false });
   const [title, setTitle] = useState("");
@@ -745,41 +777,6 @@ function WorkTab(props: {
             ))}
           </ul>
         )}
-      </section>
-      <section aria-label={gt`Lanes and pipelines`} className="flex min-w-0 flex-col gap-1.5">
-        <h3 className={SECTION_HEADING_CLASS}>
-          <T>Lanes and pipelines</T>
-        </h3>
-        <div className="flex min-w-0 flex-wrap gap-1.5">
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => useRightPanelStore.getState().open(threadRef, "kanbanana")}
-          >
-            <Columns3Icon aria-hidden className="size-3.5" />
-            {gt`Open Kanbanana board`}
-          </Button>
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => openFactoryHandoffDialog({ threadRef })}
-          >
-            <FactoryIcon aria-hidden className="size-3.5" />
-            {gt`Factory handoff`}
-          </Button>
-          {projectId !== null ? (
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() =>
-                openCouncilLaunchDialog({ environmentId: threadRef.environmentId, projectId })
-              }
-            >
-              <UsersIcon aria-hidden className="size-3.5" />
-              {gt`Start Council`}
-            </Button>
-          ) : null}
-        </div>
       </section>
     </>
   );

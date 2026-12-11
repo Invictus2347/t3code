@@ -434,7 +434,7 @@ function CreateAgentDialog({ state }: { readonly state: CreateState }) {
               ) : null}
             </div>
             {error !== null ? (
-              <p role="alert" className="text-xs text-destructive">
+              <p role="alert" className="text-xs text-destructive-foreground">
                 {error}
               </p>
             ) : null}
@@ -633,7 +633,7 @@ function EditAgentForm({
               </span>
             </label>
             {error !== null ? (
-              <p role="alert" className="text-xs text-destructive">
+              <p role="alert" className="text-xs text-destructive-foreground">
                 {error}
               </p>
             ) : null}
@@ -797,12 +797,12 @@ function AgentFields({
                   aria-pressed={selected}
                   onClick={() => set({ sprite: item.id, emoji: item.fallbackEmoji })}
                   className={cn(
-                    "flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-border bg-card/50 px-2 py-1.5 text-left text-xs font-medium text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                    selected && "border-ring bg-secondary ring-2 ring-inset ring-ring",
+                    "flex min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-border bg-card/50 px-1.5 py-2 text-center text-xs font-medium text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    selected && "border-primary bg-secondary ring-1 ring-inset ring-primary/50",
                   )}
                 >
-                  <AgentSprite sprite={item.id} size={24} />
-                  <span className="min-w-0 truncate">{spriteLabels[item.id]}</span>
+                  <AgentSprite sprite={item.id} size={28} />
+                  <span className="w-full truncate">{spriteLabels[item.id]}</span>
                 </button>
               );
             })}

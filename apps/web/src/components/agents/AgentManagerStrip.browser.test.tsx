@@ -219,10 +219,11 @@ it("stays on the current chat when attaching a new chat fails and retries attach
   expect(screen.router!.state.location.pathname).toBe(`/env/${firstAttach.input.threadId}`);
 });
 
-it("renders Kevin sprite and opens Kanbanana, Factory, and Council from quick actions", async () => {
+it("renders Kevin sprite without duplicate Agent Home buttons and opens Kanbanana, Factory, and Council", async () => {
   await using screen = await renderStrip([summary()]);
   const openPanel = vi.spyOn(useRightPanelStore.getState(), "open").mockImplementation(() => {});
   try {
+    expect(screen.container.querySelectorAll('button[aria-label="Agent Home"]')).toHaveLength(1);
     const sprite = screen.container.querySelector('svg[data-sprite="kevin"]');
     expect(sprite).not.toBeNull();
     expect(sprite?.getAttribute("data-activity")).toBe("waiting");

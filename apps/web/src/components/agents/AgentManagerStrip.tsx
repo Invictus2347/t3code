@@ -10,14 +10,7 @@ import type {
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { T, part, plural, useGT } from "gt-react";
-import {
-  Columns3Icon,
-  FactoryIcon,
-  HouseIcon,
-  PencilIcon,
-  PlusIcon,
-  UsersIcon,
-} from "lucide-react";
+import { Columns3Icon, FactoryIcon, PencilIcon, PlusIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn, newThreadId } from "~/lib/utils";
@@ -41,13 +34,9 @@ import { openCouncilLaunchDialog } from "../council/councilLaunch";
 import { openFactoryHandoffDialog } from "../factory/factoryHandoff";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { AgentSprite, agentSpriteActivity, resolveAgentSprite } from "./AgentSprite";
-import {
-  AGENT_ACCENT_STYLES,
-  agentLiveStatus,
-  collectAgentChildWorkers,
-  findAgentForThread,
-} from "./agentTemplates";
+import { agentLiveStatus, collectAgentChildWorkers, findAgentForThread } from "./agentTemplates";
 
 const EMPTY_AGENTS: ReadonlyArray<PersistentAgentSummary> = [];
 const EMPTY_PROVIDERS: ReadonlyArray<ServerProvider> = [];
@@ -90,12 +79,6 @@ function AgentStrip(props: {
   const liveStatus = agentLiveStatus(summary, workers);
   const sprite = resolveAgentSprite(agent.avatar);
   const activity = agentSpriteActivity(liveStatus);
-  const statusLabel = {
-    paused: gt`Paused`,
-    "needs-you": gt`Waiting on you`,
-    working: gt`Working`,
-    idle: gt`Ready`,
-  }[liveStatus];
 
   const startChat = async () => {
     const targetProjectId =
@@ -150,42 +133,26 @@ function AgentStrip(props: {
     <div
       role="group"
       aria-label={gt`Agent ${{ name: agent.name }}`}
-      className="flex w-full min-w-0 flex-col items-center gap-1.5 border-b border-border bg-background/80 px-3 py-2.5"
+      className="flex w-full min-w-0 flex-col items-center gap-1 border-b border-border bg-background/80 px-3 py-1.5"
     >
-      <button
-        type="button"
-        aria-label={gt`Open Agent Home for ${{ name: agent.name }}`}
-        className={cn(
-          "flex max-w-full min-w-0 cursor-pointer flex-col items-center gap-1 rounded-xl px-2 py-0.5 outline-none",
-          PRESSABLE_CLASS,
-        )}
-        onClick={() => requestOpenAgentHomePanel(threadRef, "work")}
-      >
-        <span
-          aria-hidden
-          className={cn(
-            "flex size-11 shrink-0 items-center justify-center rounded-2xl border border-border/80 shadow-xs",
-            AGENT_ACCENT_STYLES[agent.avatar.accent].tile,
-          )}
-        >
-          <AgentSprite sprite={sprite} size={34} activity={activity} />
-        </span>
-        <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border bg-card px-3 py-0.5 text-xs font-semibold text-foreground shadow-xs">
-          <span className="min-w-0 truncate">{agent.name}</span>
-        </span>
-      </button>
-      <div className="flex max-w-full min-w-0 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-        {agent.paused ? (
-          <Badge variant="warning" size="sm">
-            {gt`Paused`}
-          </Badge>
-        ) : (
-          <span>{statusLabel}</span>
-        )}
-        {projectCount > 0 ? (
-          <>
-            <span aria-hidden>·</span>
-            <span className="shrink-0 tabular-nums">
+      <div className="grid w-full min-w-0 grid-cols-1 items-center gap-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+        <div className="order-2 flex min-w-0 flex-wrap items-center justify-center gap-1.5 sm:order-1 sm:justify-start">
+          {summary.needsYouCount > 0 ? (
+            <Button
+              size="xs"
+              variant="warning-outline"
+              onClick={() => requestOpenAgentHomePanel(threadRef, "needs-you")}
+            >
+              <span className="tabular-nums">{gt`${{ count: summary.needsYouCount }} needs you`}</span>
+            </Button>
+          ) : null}
+          {agent.paused ? (
+            <Badge variant="warning" size="sm">
+              {gt`Paused`}
+            </Badge>
+          ) : null}
+          {projectCount > 0 ? (
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
               {gt`${plural(
                 { count: projectCount },
                 {
@@ -194,68 +161,102 @@ function AgentStrip(props: {
                 },
               )}`}
             </span>
-          </>
-        ) : null}
-      </div>
-      <div className="flex max-w-full min-w-0 flex-wrap items-center justify-center gap-1">
-        {summary.needsYouCount > 0 ? (
-          <Button
-            size="xs"
-            variant="warning-outline"
-            onClick={() => requestOpenAgentHomePanel(threadRef, "needs-you")}
+          ) : null}
+        </div>
+        <div className="order-1 flex max-w-full min-w-0 justify-center sm:order-2">
+          <button
+            type="button"
+            aria-label={gt`Agent Home`}
+            className={cn(
+              "flex max-w-full min-w-0 cursor-pointer flex-col items-center rounded-xl px-2 py-0.5 outline-none",
+              PRESSABLE_CLASS,
+            )}
+            onClick={() => requestOpenAgentHomePanel(threadRef, "work")}
           >
-            <span className="tabular-nums">{gt`${{ count: summary.needsYouCount }} needs you`}</span>
-          </Button>
-        ) : null}
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={() => requestOpenAgentHomePanel(threadRef, "work")}
-        >
-          <HouseIcon aria-hidden className="size-3.5" />
-          {gt`Agent Home`}
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={() => useRightPanelStore.getState().open(threadRef, "kanbanana")}
-        >
-          <Columns3Icon aria-hidden className="size-3.5" />
-          {gt`Kanbanana`}
-        </Button>
-        <Button size="xs" variant="ghost" onClick={() => openFactoryHandoffDialog({ threadRef })}>
-          <FactoryIcon aria-hidden className="size-3.5" />
-          {gt`Factory`}
-        </Button>
-        {projectId !== null ? (
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={() =>
-              openCouncilLaunchDialog({ environmentId: threadRef.environmentId, projectId })
+            <AgentSprite sprite={sprite} size={32} activity={activity} className="-mb-1" />
+            <span className="inline-flex max-w-full min-w-0 items-center rounded-full border border-border bg-card px-2.5 py-0.5 text-xs font-semibold text-foreground shadow-xs">
+              <span className="min-w-0 truncate">{agent.name}</span>
+            </span>
+          </button>
+        </div>
+        <div className="order-3 flex min-w-0 items-center justify-center gap-0.5 sm:justify-end">
+          <SharedTooltipTrigger
+            label={gt`Kanbanana`}
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt`Kanbanana`}
+                onClick={() => useRightPanelStore.getState().open(threadRef, "kanbanana")}
+              />
             }
           >
-            <UsersIcon aria-hidden className="size-3.5" />
-            {gt`Council`}
-          </Button>
-        ) : null}
-        <Button size="xs" variant="ghost" disabled={creating} onClick={() => void startChat()}>
-          <PlusIcon aria-hidden className="size-3.5" />
-          {creating ? gt`Starting…` : gt`New chat`}
-        </Button>
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={() =>
-            openEditAgentDialog({ environmentId: threadRef.environmentId, agentId: agent.id })
-          }
-        >
-          <PencilIcon aria-hidden className="size-3.5" />
-          {gt`Edit`}
-        </Button>
+            <Columns3Icon aria-hidden className="size-3.5" />
+          </SharedTooltipTrigger>
+          <SharedTooltipTrigger
+            label={gt`Factory`}
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt`Factory`}
+                onClick={() => openFactoryHandoffDialog({ threadRef })}
+              />
+            }
+          >
+            <FactoryIcon aria-hidden className="size-3.5" />
+          </SharedTooltipTrigger>
+          {projectId !== null ? (
+            <SharedTooltipTrigger
+              label={gt`Council`}
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt`Council`}
+                  onClick={() =>
+                    openCouncilLaunchDialog({ environmentId: threadRef.environmentId, projectId })
+                  }
+                />
+              }
+            >
+              <UsersIcon aria-hidden className="size-3.5" />
+            </SharedTooltipTrigger>
+          ) : null}
+          <SharedTooltipTrigger
+            label={creating ? gt`Starting…` : gt`New chat`}
+            disabled={creating}
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={creating ? gt`Starting…` : gt`New chat`}
+                disabled={creating}
+                onClick={() => void startChat()}
+              />
+            }
+          >
+            <PlusIcon aria-hidden className="size-3.5" />
+          </SharedTooltipTrigger>
+          <SharedTooltipTrigger
+            label={gt`Edit`}
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt`Edit`}
+                onClick={() =>
+                  openEditAgentDialog({ environmentId: threadRef.environmentId, agentId: agent.id })
+                }
+              />
+            }
+          >
+            <PencilIcon aria-hidden className="size-3.5" />
+          </SharedTooltipTrigger>
+        </div>
       </div>
       {workers.length > 0 ? (
-        <div className="flex max-w-full min-w-0 flex-wrap items-center justify-center gap-1.5">
+        <div className="flex max-w-full min-w-0 flex-wrap items-center justify-center gap-1">
           {workers.map((worker) => (
             <WorkerChip key={worker.id} threadRef={threadRef} shell={worker} />
           ))}

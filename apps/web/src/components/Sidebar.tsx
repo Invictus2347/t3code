@@ -119,7 +119,7 @@ import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import { SidebarAgentsSection } from "./agents/SidebarAgentsSection";
-import { collectAgentOwnedThreadKeys } from "./agents/agentTemplates";
+import { collectAgentOwnedThreadKeys, findAgentForThread } from "./agents/agentTemplates";
 import {
   buildProjectGroups,
   groupIconFallbacks,
@@ -1172,6 +1172,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     primaryEnvironmentId === null || agentsQuery.data === null
       ? EMPTY_THREAD_KEYS
       : collectAgentOwnedThreadKeys(primaryEnvironmentId, agentsQuery.data.agents);
+  const activeAgentId =
+    primaryEnvironmentId === null ||
+    agentsQuery.data === null ||
+    routeThreadRef === null ||
+    routeThreadRef.environmentId !== primaryEnvironmentId
+      ? null
+      : (findAgentForThread(agentsQuery.data.agents, routeThreadRef.threadId)?.agent.id ?? null);
   const launchingThreads =
     promotingDraftThreadKeys.length === 0
       ? threads
@@ -3581,7 +3588,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {!isSearchingThreads ? (
             <SidebarAgentsSection
               initialProjectId={scopedProjectGroups[0]?.memberProjectRefs[0]?.projectId ?? null}
-              activeThreadKey={routeThreadKey}
+              activeAgentId={activeAgentId}
             />
           ) : null}
           {isSearchingThreads ? (

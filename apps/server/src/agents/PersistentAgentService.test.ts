@@ -88,6 +88,52 @@ describe("PersistentAgentService", () => {
     }).pipe(Effect.provide(serviceLayer)),
   );
 
+  it.effect("loads a legacy registry.json without sprite fields and without quarantining it", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const agentsDir = path.join(config.stateDir, "agents");
+      const legacyAgentDir = path.join(agentsDir, "legacy-pm");
+      yield* fileSystem.makeDirectory(legacyAgentDir, { recursive: true });
+      yield* fileSystem.writeFileString(path.join(legacyAgentDir, "SOUL.md"), "Legacy soul");
+      yield* fileSystem.writeFileString(
+        path.join(agentsDir, "registry.json"),
+        JSON.stringify({
+          version: 1,
+          agents: [
+            {
+              id: "agent-legacy-1",
+              slug: "legacy-pm",
+              name: "Legacy PM",
+              role: "Legacy coordinator",
+              avatar: { emoji: "🧭", accent: "blue" },
+              projectIds: [],
+              primaryProjectId: null,
+              defaultModelSelection: null,
+              runtimeMode: "full-access",
+              isolateWorkersInWorktrees: true,
+              paused: false,
+              primaryThreadId: null,
+              threadIds: [],
+              order: 0,
+              createdAt: "2026-12-01T00:00:00.000Z",
+              updatedAt: "2026-12-01T00:00:00.000Z",
+            },
+          ],
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const agents = yield* PersistentAgentService.PersistentAgentService;
+        const { agents: listed } = yield* agents.list();
+        assert.strictEqual(listed.length, 1);
+        assert.deepEqual(listed[0]?.agent.avatar, { emoji: "🧭", accent: "blue" });
+        assert.isFalse(yield* fileSystem.exists(path.join(agentsDir, "registry.json.unreadable")));
+      }).pipe(Effect.provide(PersistentAgentService.layer));
+    }).pipe(Effect.provide(base)),
+  );
+
   it.effect("keeps memory history and topics inside the agent's folder", () =>
     Effect.gen(function* () {
       const agents = yield* PersistentAgentService.PersistentAgentService;

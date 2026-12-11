@@ -1,4 +1,4 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   EnvironmentId,
   PersistentAgentId,
@@ -50,6 +50,7 @@ vi.mock(import("../../state/agents"), async (original) => ({
   ) as never,
 }));
 
+import { useRightPanelStore } from "~/rightPanelStore";
 import {
   OPEN_AGENT_HOME_PANEL_EVENT,
   agentDialogStateAtom,
@@ -112,7 +113,7 @@ function shell(id: string, parent: string | null, status: string, branch: string
 
 async function renderSection(
   agents: ReadonlyArray<PersistentAgentSummary>,
-  options: { readonly activeThreadKey?: string | null } = {},
+  options: { readonly activeAgentId?: PersistentAgentId | null } = {},
 ) {
   state.listAtom = Atom.make(AsyncResult.success({ agents }));
   state.createThread = vi.fn(async () => AsyncResult.success(undefined));
@@ -122,7 +123,7 @@ async function renderSection(
   };
   const screen = await render(
     <AppAtomRegistryProvider>
-      <SidebarAgentsSection activeThreadKey={options.activeThreadKey ?? null} />
+      <SidebarAgentsSection activeAgentId={options.activeAgentId ?? null} />
     </AppAtomRegistryProvider>,
   );
   const disposeScreen = screen[Symbol.asyncDispose].bind(screen);
@@ -280,7 +281,7 @@ it("stays on the sidebar when attach fails and retries attaching the same thread
   }
 });
 
-it("renders static pixel-art character sprites, highlights the active agent pill, and expands Must do", async () => {
+it("renders static pixel-art character sprites, highlights the active agent pill, and aligns collapsed/expanded Must do counts", async () => {
   const workerNeed = shell("worker-approval", "chat", "waiting");
   workerNeed.hasPendingApprovals = true;
   state.shells = [workerNeed];
@@ -289,8 +290,9 @@ it("renders static pixel-art character sprites, highlights the active agent pill
     openEvents.push((event as CustomEvent).detail);
   };
   window.addEventListener(OPEN_AGENT_HOME_PANEL_EVENT, onOpenHome);
-  const activeKey = scopedThreadKey(scopeThreadRef(environmentId, ThreadId.make("chat")));
-  await using screen = await renderSection([summary(agent(), 2)], { activeThreadKey: activeKey });
+  await using screen = await renderSection([summary(agent(), 2)], {
+    activeAgentId: PersistentAgentId.make("pm"),
+  });
   try {
     const sprite = screen.container.querySelector('svg[data-sprite="kevin"]');
     expect(sprite).not.toBeNull();
@@ -319,13 +321,77 @@ it("renders static pixel-art character sprites, highlights the active agent pill
       )
       .toBeVisible();
 
+    appAtomRegistry.set(agentHomePreferredTabAtom, "work");
     await userEvent.click(list.getByRole("button", { name: "Review Project Manager needs you" }));
     expect(screen.router!.state.location.pathname).toBe("/env/chat");
     expect(appAtomRegistry.get(agentHomePreferredTabAtom)).toBe("needs-you");
     expect(openEvents).toEqual([
       { threadRef: scopeThreadRef(environmentId, ThreadId.make("chat")) },
     ]);
+
+    await userEvent.click(
+      list.getByRole("button", { name: "Jump to Thread worker-approval (Project Manager)" }),
+    );
+    expect(screen.router!.state.location.pathname).toBe("/env/worker-approval");
+
+    // Collapsing the section preserves the exact unified Must do count (3, not 2).
+    await userEvent.click(screen.getByRole("button", { name: "Agents", exact: true }));
+    await expect.element(screen.getByLabelText("3 need you")).toBeVisible();
   } finally {
     window.removeEventListener(OPEN_AGENT_HOME_PANEL_EVENT, onOpenHome);
+  }
+});
+
+it("surfaces an agent's own chat pending approval in status, collapsed badge, and Must do", async () => {
+  const ownBlocked = shell("chat", null, "waiting");
+  ownBlocked.hasPendingApprovals = true;
+  state.shells = [ownBlocked];
+  await using screen = await renderSection([summary(agent(), 0)]);
+
+  const open = screen.getByRole("button", { name: "Open Project Manager" });
+  expect(open.element().textContent).toContain("1 needs you");
+  await expect.element(open.getByRole("img", { name: "Needs you" })).toBeInTheDocument();
+
+  const mustDoTrigger = screen.getByRole("button", { name: /Must do/ });
+  expect(mustDoTrigger.element().textContent).toContain("1");
+  await userEvent.click(mustDoTrigger);
+  await expect
+    .element(screen.getByRole("button", { name: "Jump to Thread chat (Project Manager)" }))
+    .toBeVisible();
+
+  await userEvent.click(screen.getByRole("button", { name: "Agents", exact: true }));
+  await expect.element(screen.getByLabelText("1 need you")).toBeVisible();
+});
+
+it("opens Kanbanana from the actions menu only when opening the chat succeeds", async () => {
+  const openPanel = vi.spyOn(useRightPanelStore.getState(), "open").mockImplementation(() => {});
+  try {
+    {
+      await using screen = await renderSection([
+        summary(agent({ primaryThreadId: ThreadId.make("chat") })),
+      ]);
+      await userEvent.click(screen.getByRole("button", { name: "Actions for Project Manager" }));
+      await userEvent.click(page.getByRole("menuitem", { name: "Open Kanbanana" }));
+      expect(screen.router!.state.location.pathname).toBe("/env/chat");
+      expect(openPanel).toHaveBeenCalledWith(
+        scopeThreadRef(environmentId, ThreadId.make("chat")),
+        "kanbanana",
+      );
+    }
+
+    openPanel.mockClear();
+    const { Cause } = await import("effect");
+    await using _screen2 = await renderSection([
+      summary(agent({ primaryThreadId: null, threadIds: [] })),
+    ]);
+    state.commands.attachThread!.mockImplementationOnce(async () =>
+      AsyncResult.failure(Cause.fail(new Error("attach failed"))),
+    );
+    await userEvent.click(_screen2.getByRole("button", { name: "Actions for Project Manager" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Open Kanbanana" }));
+    await expect.element(_screen2.getByRole("alert")).toBeVisible();
+    expect(openPanel).not.toHaveBeenCalled();
+  } finally {
+    openPanel.mockRestore();
   }
 });
