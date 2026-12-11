@@ -18,6 +18,8 @@ import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
 import { CustomSnoozeDialogHost, UseInAnotherAppDialogHost } from "../components/LazyRootDialogs";
+import { AgentEditorDialogHost } from "../components/agents/AgentEditorDialog";
+import { AgentHomePanelOpener } from "../components/agents/AgentHomePanel";
 import { CouncilLaunchDialogHost } from "../components/council/CouncilLaunchDialog";
 import { FactoryHandoffDialogHost } from "../components/factory/FactoryHandoffDialog";
 import { KanbananaPanelOpener } from "../components/factory/KanbananaPanelOpener";
@@ -217,6 +219,8 @@ function RootRouteBranch() {
       <CouncilLaunchDialogHost />
       <FactoryHandoffDialogHost />
       <KanbananaPanelOpener />
+      <AgentEditorDialogHost />
+      <AgentHomePanelOpener />
       <ProjectCloneToastCoordinator />
       <ConnectDeviceApprovalCoordinator />
       <AddProjectToMachineDialogHost />

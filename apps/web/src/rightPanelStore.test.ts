@@ -326,7 +326,7 @@ describe("rightPanelStore", () => {
 
   it("migrates version 17 panels and normalizes a saved Kanbanana surface", async () => {
     const { storage, name, version } = useRightPanelStore.persist.getOptions();
-    expect(version).toBe(18);
+    expect(version).toBe(19);
     await storage!.setItem(name!, {
       version: 17,
       state: {
@@ -352,6 +352,51 @@ describe("rightPanelStore", () => {
       { id: "kanbanana", kind: "kanbanana" },
     ]);
     expect(selectActiveRightPanel(byThreadKey, refB)).toBe("kanbanana");
+  });
+
+  it("opens Agent Home once per thread and keeps it across a reload", async () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "agent-home");
+    store.open(refA, "diff");
+    store.open(refA, "agent-home");
+    const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(panel.surfaces.map((surface) => surface.id)).toEqual(["agent-home", "diff"]);
+    expect(panel.activeSurfaceId).toBe("agent-home");
+
+    await reloadRightPanelStore();
+    expect(selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
+      id: "agent-home",
+      kind: "agent-home",
+    });
+  });
+
+  it("migrates version 18 panels and normalizes a saved Agent Home surface", async () => {
+    const { storage, name } = useRightPanelStore.persist.getOptions();
+    await storage!.setItem(name!, {
+      version: 18,
+      state: {
+        byThreadKey: {
+          "env-1:thread-A": {
+            isOpen: true,
+            activeSurfaceId: "kanbanana",
+            surfaces: [{ id: "kanbanana", kind: "kanbanana" }],
+          },
+          "env-1:thread-B": {
+            isOpen: true,
+            activeSurfaceId: "agent-home",
+            surfaces: [{ id: "stale-id", kind: "agent-home", extra: true }],
+          },
+        },
+      },
+    });
+    await useRightPanelStore.persist.rehydrate();
+
+    const { byThreadKey } = useRightPanelStore.getState();
+    expect(selectActiveRightPanel(byThreadKey, refA)).toBe("kanbanana");
+    expect(selectThreadRightPanelState(byThreadKey, refB).surfaces).toEqual([
+      { id: "agent-home", kind: "agent-home" },
+    ]);
+    expect(selectActiveRightPanel(byThreadKey, refB)).toBe("agent-home");
   });
 
   it("keeps saved linked threads it can show and drops surfaces it cannot", () => {

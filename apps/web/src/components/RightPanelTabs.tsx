@@ -62,6 +62,7 @@ import {
   MessagesSquare,
   Plus,
   SquareKanbanIcon,
+  HouseIcon,
   TerminalSquare,
   Volume2Icon,
   VolumeOffIcon,
@@ -654,6 +655,8 @@ function surfaceTitle(
       return resolve(msg("Linked items"));
     case "kanbanana":
       return resolve(msg("Kanbanana"));
+    case "agent-home":
+      return resolve(msg("Agent Home"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -756,6 +759,8 @@ function SurfaceIcon({
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
     case "kanbanana":
       return <SquareKanbanIcon className="size-3 shrink-0" />;
+    case "agent-home":
+      return <HouseIcon className="size-3 shrink-0" />;
     case "issue":
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "thread":

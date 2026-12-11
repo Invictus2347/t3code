@@ -35,6 +35,7 @@ const RIGHT_PANEL_KINDS = [
   "linked-thread",
   "workflow-run",
   "kanbanana",
+  "agent-home",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -96,6 +97,8 @@ export type RightPanelSurface =
   | { id: "pull-requests"; kind: "pull-requests" }
   /** The factory's Kanbanana board beside a lead thread; the board itself lives in Kanbanana. */
   | { id: "kanbanana"; kind: "kanbanana" }
+  /** A persistent agent's home beside one of its chats; the chat's thread names the agent. */
+  | { id: "agent-home"; kind: "agent-home" }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -146,7 +149,7 @@ export function decodeThreadSurface(surface: object): ThreadSurface | null {
 }
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
-const RIGHT_PANEL_STORAGE_VERSION = 18;
+const RIGHT_PANEL_STORAGE_VERSION = 19;
 
 export const PULL_REQUESTS_PANEL_REF = scopeThreadRef(
   EnvironmentId.make("pull-requests-panel"),
@@ -357,6 +360,8 @@ const singletonSurface = (
       return { id: "device", kind };
     case "kanbanana":
       return { id: "kanbanana", kind };
+    case "agent-home":
+      return { id: "agent-home", kind };
   }
 };
 
@@ -756,6 +761,9 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                     }
                     if (surface.kind === "kanbanana") {
                       return [singletonSurface("kanbanana")];
+                    }
+                    if (surface.kind === "agent-home") {
+                      return [singletonSurface("agent-home")];
                     }
                     if (
                       (surface.kind === "file" || surface.kind === "files") &&

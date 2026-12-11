@@ -28,6 +28,7 @@ import {
   PersistentThreadTerminalPanel,
   type PersistentThreadTerminalPanelProps,
 } from "../PersistentThreadTerminals";
+import { AgentHomePanel } from "../agents/AgentHomePanel";
 import { KanbananaRightPanel } from "../factory/KanbananaRightPanel";
 import { getConfiguredPreviewUrls } from "../preview/previewEmptyStateLogic";
 import { pullRequestPanelContext } from "../pullRequest/pullRequestDetail.logic";
@@ -258,6 +259,8 @@ export function RightPanelSurfaceContent(props: {
       );
     case "kanbanana":
       return <KanbananaRightPanel threadRef={threadRef} />;
+    case "agent-home":
+      return <AgentHomePanel threadRef={threadRef} />;
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (

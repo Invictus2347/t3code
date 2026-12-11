@@ -1,4 +1,5 @@
 import { m } from "../i18n/messages";
+import { AgentManagerStrip } from "./agents/AgentManagerStrip";
 import { CouncilStrip } from "./council/CouncilStrip";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
@@ -3957,6 +3958,9 @@ export default function ChatView(props: ChatViewProps) {
               {...conversationArea}
               className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
+              <AgentManagerStrip
+                threadRef={scopeThreadRef(activeThread.environmentId, activeThread.id)}
+              />
               <CouncilStrip
                 threadRef={scopeThreadRef(activeThread.environmentId, activeThread.id)}
               />
