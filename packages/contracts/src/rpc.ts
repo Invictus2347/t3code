@@ -253,6 +253,25 @@ import {
   FactoryReadHandoffDraftInput,
 } from "./factory.ts";
 import {
+  PersistentAgentAnswerItemInput,
+  PersistentAgentAttachThreadInput,
+  PersistentAgentCreateInput,
+  PersistentAgentDeleteItemInput,
+  PersistentAgentDetail,
+  PersistentAgentMutateMemoryInput,
+  PersistentAgentOverview,
+  PersistentAgentReadTopicInput,
+  PersistentAgentRecord,
+  PersistentAgentRefInput,
+  PersistentAgentRpcError,
+  PersistentAgentsListResult,
+  PersistentAgentTopicContent,
+  PersistentAgentUpdateInput,
+  PersistentAgentUpsertItemInput,
+  PersistentAgentWriteSoulInput,
+  PersistentAgentWriteTopicInput,
+} from "./persistentAgent.ts";
+import {
   GuestShareCreateError,
   GuestShareCreateInput,
   GuestShareCreateResult,
@@ -770,6 +789,21 @@ export const WS_METHODS = {
   factoryKanbananaHealth: "factory.kanbananaHealth",
   factoryKanbananaBoard: "factory.kanbananaBoard",
   factoryReadHandoffDraft: "factory.readHandoffDraft",
+
+  agentsList: "agents.list",
+  agentsGet: "agents.get",
+  agentsCreate: "agents.create",
+  agentsUpdate: "agents.update",
+  agentsDelete: "agents.delete",
+  agentsAttachThread: "agents.attachThread",
+  agentsWriteSoul: "agents.writeSoul",
+  agentsMutateMemory: "agents.mutateMemory",
+  agentsReadTopic: "agents.readTopic",
+  agentsWriteTopic: "agents.writeTopic",
+  agentsUpsertItem: "agents.upsertItem",
+  agentsAnswerItem: "agents.answerItem",
+  agentsDeleteItem: "agents.deleteItem",
+  agentsOverview: "agents.overview",
 
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
@@ -1695,6 +1729,95 @@ const WsFactoryReadHandoffDraftRpc = Rpc.make(WS_METHODS.factoryReadHandoffDraft
   payload: FactoryReadHandoffDraftInput,
   success: Schema.NullOr(FactoryHandoffDraft),
   error: Schema.Union([FactoryHandoffDraftError, EnvironmentAuthorizationError]),
+});
+
+const PersistentAgentRpcErrors = Schema.Union([
+  PersistentAgentRpcError,
+  EnvironmentAuthorizationError,
+]);
+
+const WsAgentsListRpc = Rpc.make(WS_METHODS.agentsList, {
+  payload: Schema.Struct({}),
+  success: PersistentAgentsListResult,
+  error: PersistentAgentRpcErrors,
+});
+
+const WsAgentsGetRpc = Rpc.make(WS_METHODS.agentsGet, {
+  payload: PersistentAgentRefInput,
+  success: PersistentAgentDetail,
+  error: PersistentAgentRpcErrors,
+});
+
+const WsAgentsCreateRpc = Rpc.make(WS_METHODS.agentsCreate, {
+  payload: PersistentAgentCreateInput,
+  success: PersistentAgentDetail,
+  error: PersistentAgentRpcErrors,
+});
+
+const WsAgentsUpdateRpc = Rpc.make(WS_METHODS.agentsUpdate, {
+  payload: PersistentAgentUpdateInput,
+  success: PersistentAgentRecord,
+  error: PersistentAgentRpcErrors,
+});
+
+const WsAgentsDeleteRpc = Rpc.make(WS_METHODS.agentsDelete, {
+  payload: PersistentAgentRefInput,
+  success: Schema.Void,
+  error: PersistentAgentRpcErrors,
+});
+
+const WsAgentsAttachThreadRpc = Rpc.make(WS_METHODS.agentsAttachThread, {
+  payload: PersistentAgentAttachThreadInput,
+  success: PersistentAgentRecord,
+  error: PersistentAgentRpcErrors,
+});
+
+const WsAgentsWriteSoulRpc = Rpc.make(WS_METHODS.agentsWriteSoul, {
+  payload: PersistentAgentWriteSoulInput,
+  success: PersistentAgentDetail,
+  error: PersistentAgentRpcErrors,
+});
+
+const WsAgentsMutateMemoryRpc = Rpc.make(WS_METHODS.agentsMutateMemory, {
+  payload: PersistentAgentMutateMemoryInput,
+  success: PersistentAgentDetail,
+  error: PersistentAgentRpcErrors,
+});
+
+const WsAgentsReadTopicRpc = Rpc.make(WS_METHODS.agentsReadTopic, {
+  payload: PersistentAgentReadTopicInput,
+  success: PersistentAgentTopicContent,
+  error: PersistentAgentRpcErrors,
+});
+
+const WsAgentsWriteTopicRpc = Rpc.make(WS_METHODS.agentsWriteTopic, {
+  payload: PersistentAgentWriteTopicInput,
+  success: PersistentAgentDetail,
+  error: PersistentAgentRpcErrors,
+});
+
+const WsAgentsUpsertItemRpc = Rpc.make(WS_METHODS.agentsUpsertItem, {
+  payload: PersistentAgentUpsertItemInput,
+  success: PersistentAgentDetail,
+  error: PersistentAgentRpcErrors,
+});
+
+const WsAgentsAnswerItemRpc = Rpc.make(WS_METHODS.agentsAnswerItem, {
+  payload: PersistentAgentAnswerItemInput,
+  success: PersistentAgentDetail,
+  error: PersistentAgentRpcErrors,
+});
+
+const WsAgentsDeleteItemRpc = Rpc.make(WS_METHODS.agentsDeleteItem, {
+  payload: PersistentAgentDeleteItemInput,
+  success: PersistentAgentDetail,
+  error: PersistentAgentRpcErrors,
+});
+
+const WsAgentsOverviewRpc = Rpc.make(WS_METHODS.agentsOverview, {
+  payload: PersistentAgentRefInput,
+  success: PersistentAgentOverview,
+  error: PersistentAgentRpcErrors,
 });
 
 const WsSourceControlLookupRepositoryRpc = Rpc.make(WS_METHODS.sourceControlLookupRepository, {
@@ -2736,6 +2859,20 @@ export const WsRpcGroup = RpcGroup.make(
   WsFactoryKanbananaHealthRpc,
   WsFactoryKanbananaBoardRpc,
   WsFactoryReadHandoffDraftRpc,
+  WsAgentsListRpc,
+  WsAgentsGetRpc,
+  WsAgentsCreateRpc,
+  WsAgentsUpdateRpc,
+  WsAgentsDeleteRpc,
+  WsAgentsAttachThreadRpc,
+  WsAgentsWriteSoulRpc,
+  WsAgentsMutateMemoryRpc,
+  WsAgentsReadTopicRpc,
+  WsAgentsWriteTopicRpc,
+  WsAgentsUpsertItemRpc,
+  WsAgentsAnswerItemRpc,
+  WsAgentsDeleteItemRpc,
+  WsAgentsOverviewRpc,
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
