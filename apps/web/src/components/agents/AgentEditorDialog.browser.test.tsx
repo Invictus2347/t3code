@@ -163,6 +163,9 @@ it("fills the form from a template and keeps a name the user typed", async () =>
   await expect.element(name).toHaveValue(shepherd.defaultName);
   await expect.element(soul).toHaveValue(shepherd.starterSoul);
   await expect
+    .element(page.getByRole("button", { name: "Spartan" }))
+    .toHaveAttribute("aria-pressed", "true");
+  await expect
     .element(page.getByRole("textbox", { name: "Role" }))
     .toHaveValue(shepherd.defaultRole);
 
@@ -381,4 +384,46 @@ it("retries only the initial turn when startTurn fails", async () => {
     input: { threadId: string };
   };
   expect(secondTurn.input.threadId).toBe(firstTurn.input.threadId);
+});
+
+it("picks a pixel-art character sprite on create and edit", async () => {
+  {
+    openCreateAgentDialog({ environmentId });
+    await using _createScreen = await renderHost();
+    const unbound = detail();
+    state.created = {
+      ...unbound,
+      agent: { ...unbound.agent, projectIds: [], primaryProjectId: null },
+    };
+    await userEvent.click(page.getByRole("button", { name: "Owl" }));
+    await expect
+      .element(page.getByRole("button", { name: "Owl" }))
+      .toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(page.getByRole("button", { name: "Create agent" }));
+
+    await vi.waitFor(() => expect(state.commands.create).toHaveBeenCalledTimes(1));
+    expect(state.commands.create).toHaveBeenCalledWith({
+      environmentId,
+      input: expect.objectContaining({
+        avatar: { emoji: "🦉", accent: "blue", sprite: "owl" },
+      }),
+    });
+  }
+
+  state.detailAtom = Atom.make(AsyncResult.success(detail()));
+  openEditAgentDialog({ environmentId, agentId });
+  await using _editScreen = await renderHost();
+  await expect
+    .element(page.getByRole("button", { name: "Spartan" }))
+    .toHaveAttribute("aria-pressed", "true");
+  await userEvent.click(page.getByRole("button", { name: "Terminal" }));
+  await userEvent.click(page.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(state.commands.update).toHaveBeenCalledTimes(1));
+  expect(state.commands.update).toHaveBeenCalledWith({
+    environmentId,
+    input: expect.objectContaining({
+      agentId,
+      avatar: { emoji: "🛠️", accent: "emerald", sprite: "terminal" },
+    }),
+  });
 });

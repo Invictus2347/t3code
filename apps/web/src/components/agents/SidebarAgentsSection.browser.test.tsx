@@ -1,3 +1,4 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   EnvironmentId,
   PersistentAgentId,
@@ -49,7 +50,11 @@ vi.mock(import("../../state/agents"), async (original) => ({
   ) as never,
 }));
 
-import { OPEN_AGENT_HOME_PANEL_EVENT, agentDialogStateAtom } from "~/state/agents";
+import {
+  OPEN_AGENT_HOME_PANEL_EVENT,
+  agentDialogStateAtom,
+  agentHomePreferredTabAtom,
+} from "~/state/agents";
 import { SidebarAgentsSection } from "./SidebarAgentsSection";
 
 function agent(overrides: Partial<PersistentAgentRecord> = {}): PersistentAgentRecord {
@@ -105,7 +110,10 @@ function shell(id: string, parent: string | null, status: string, branch: string
   };
 }
 
-async function renderSection(agents: ReadonlyArray<PersistentAgentSummary>) {
+async function renderSection(
+  agents: ReadonlyArray<PersistentAgentSummary>,
+  options: { readonly activeThreadKey?: string | null } = {},
+) {
   state.listAtom = Atom.make(AsyncResult.success({ agents }));
   state.createThread = vi.fn(async () => AsyncResult.success(undefined));
   state.commands = {
@@ -114,7 +122,7 @@ async function renderSection(agents: ReadonlyArray<PersistentAgentSummary>) {
   };
   const screen = await render(
     <AppAtomRegistryProvider>
-      <SidebarAgentsSection />
+      <SidebarAgentsSection activeThreadKey={options.activeThreadKey ?? null} />
     </AppAtomRegistryProvider>,
   );
   const disposeScreen = screen[Symbol.asyncDispose].bind(screen);
@@ -124,6 +132,7 @@ async function renderSection(agents: ReadonlyArray<PersistentAgentSummary>) {
       await disposeScreen();
       window.localStorage.removeItem(COLLAPSED_KEY);
       appAtomRegistry.set(agentDialogStateAtom, null);
+      appAtomRegistry.set(agentHomePreferredTabAtom, "needs-you");
       state.primary = "env";
       state.shells = [];
     },
@@ -266,6 +275,56 @@ it("stays on the sidebar when attach fails and retries attaching the same thread
     };
     expect(secondAttach.input.threadId).toBe(firstAttach.input.threadId);
     expect(screen.router!.state.location.pathname).toBe(`/env/${firstAttach.input.threadId}`);
+  } finally {
+    window.removeEventListener(OPEN_AGENT_HOME_PANEL_EVENT, onOpenHome);
+  }
+});
+
+it("renders static pixel-art character sprites, highlights the active agent pill, and expands Must do", async () => {
+  const workerNeed = shell("worker-approval", "chat", "waiting");
+  workerNeed.hasPendingApprovals = true;
+  state.shells = [workerNeed];
+  const openEvents: Array<unknown> = [];
+  const onOpenHome = (event: Event) => {
+    openEvents.push((event as CustomEvent).detail);
+  };
+  window.addEventListener(OPEN_AGENT_HOME_PANEL_EVENT, onOpenHome);
+  const activeKey = scopedThreadKey(scopeThreadRef(environmentId, ThreadId.make("chat")));
+  await using screen = await renderSection([summary(agent(), 2)], { activeThreadKey: activeKey });
+  try {
+    const sprite = screen.container.querySelector('svg[data-sprite="kevin"]');
+    expect(sprite).not.toBeNull();
+    expect(sprite?.getAttribute("data-activity")).toBe("waiting");
+    for (const element of screen.container.querySelectorAll("*")) {
+      expect(String(element.className)).not.toMatch(/animate-/);
+    }
+
+    const row = screen.getByRole("button", { name: "Open Project Manager" });
+    await expect.element(row).toHaveAttribute("data-active", "true");
+    expect(row.element().className).toContain("bg-sidebar-row-active");
+
+    const mustDoTrigger = screen.getByRole("button", { name: /Must do/ });
+    await expect.element(mustDoTrigger).toHaveAttribute("aria-expanded", "false");
+    expect(mustDoTrigger.element().textContent).toContain("3");
+
+    await userEvent.click(mustDoTrigger);
+    await expect.element(mustDoTrigger).toHaveAttribute("aria-expanded", "true");
+    const list = screen.getByRole("list", { name: "Must do items" });
+    await expect
+      .element(list.getByRole("button", { name: "Review Project Manager needs you" }))
+      .toBeVisible();
+    await expect
+      .element(
+        list.getByRole("button", { name: "Jump to Thread worker-approval (Project Manager)" }),
+      )
+      .toBeVisible();
+
+    await userEvent.click(list.getByRole("button", { name: "Review Project Manager needs you" }));
+    expect(screen.router!.state.location.pathname).toBe("/env/chat");
+    expect(appAtomRegistry.get(agentHomePreferredTabAtom)).toBe("needs-you");
+    expect(openEvents).toEqual([
+      { threadRef: scopeThreadRef(environmentId, ThreadId.make("chat")) },
+    ]);
   } finally {
     window.removeEventListener(OPEN_AGENT_HOME_PANEL_EVENT, onOpenHome);
   }

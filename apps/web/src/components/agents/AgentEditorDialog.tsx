@@ -8,6 +8,7 @@ import {
   type PersistentAgentAccent,
   type PersistentAgentDetail,
   type PersistentAgentRecord,
+  type PersistentAgentSprite,
   type PersistentAgentTemplate,
   type PersistentAgentTemplateId,
   type ProjectId,
@@ -71,7 +72,8 @@ import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
-import { AGENT_ACCENT_STYLES, AGENT_AVATAR_EMOJIS } from "./agentTemplates";
+import { AGENT_SPRITE_META, AgentSprite, resolveAgentSprite } from "./AgentSprite";
+import { AGENT_ACCENT_STYLES } from "./agentTemplates";
 
 type CreateState = Extract<NonNullable<AgentDialogState>, { readonly mode: "create" }>;
 type EditState = Extract<NonNullable<AgentDialogState>, { readonly mode: "edit" }>;
@@ -114,6 +116,7 @@ interface AgentFormValues {
   readonly name: string;
   readonly role: string;
   readonly emoji: string;
+  readonly sprite: PersistentAgentSprite;
   readonly accent: PersistentAgentAccent;
   readonly projectIds: ReadonlyArray<ProjectId>;
   readonly primaryProjectId: ProjectId | null;
@@ -205,6 +208,7 @@ function CreateAgentDialog({ state }: { readonly state: CreateState }) {
     name: DEFAULT_TEMPLATE.defaultName,
     role: DEFAULT_TEMPLATE.defaultRole,
     emoji: DEFAULT_TEMPLATE.emoji,
+    sprite: DEFAULT_TEMPLATE.sprite,
     accent: DEFAULT_TEMPLATE.accent,
     projectIds: initialProjectId === null ? [] : [initialProjectId],
     primaryProjectId: initialProjectId,
@@ -230,6 +234,7 @@ function CreateAgentDialog({ state }: { readonly state: CreateState }) {
         name: keepName ? current.name : template.defaultName,
         role: template.defaultRole,
         emoji: template.emoji,
+        sprite: template.sprite,
         accent: template.accent,
         soul: template.starterSoul,
       };
@@ -250,7 +255,7 @@ function CreateAgentDialog({ state }: { readonly state: CreateState }) {
           name: values.name.trim(),
           role: values.role.trim(),
           ...(values.templateId === null ? {} : { templateId: values.templateId }),
-          avatar: { emoji: values.emoji, accent: values.accent },
+          avatar: { emoji: values.emoji, accent: values.accent, sprite: values.sprite },
           projectIds: values.projectIds,
           primaryProjectId: values.primaryProjectId,
           defaultModelSelection,
@@ -386,7 +391,7 @@ function CreateAgentDialog({ state }: { readonly state: CreateState }) {
                   aria-pressed={values.templateId === template.id}
                   onClick={() => pickTemplate(template)}
                 >
-                  <span aria-hidden>{template.emoji}</span>
+                  <AgentSprite sprite={template.sprite} size={16} />
                   {template.label}
                 </Button>
               ))}
@@ -517,6 +522,7 @@ function EditAgentForm({
     name: agent.name,
     role: agent.role,
     emoji: agent.avatar.emoji,
+    sprite: resolveAgentSprite(agent.avatar),
     accent: agent.avatar.accent,
     projectIds: agent.projectIds,
     primaryProjectId: agent.primaryProjectId,
@@ -541,7 +547,7 @@ function EditAgentForm({
         agentId: agent.id,
         name: values.name.trim(),
         role: values.role.trim(),
-        avatar: { emoji: values.emoji, accent: values.accent },
+        avatar: { emoji: values.emoji, accent: values.accent, sprite: values.sprite },
         projectIds: values.projectIds,
         primaryProjectId: values.primaryProjectId,
         // An untouched model keeps its saved options, even before the provider list loads.
@@ -708,6 +714,17 @@ function AgentFields({
     violet: gt`Violet`,
     rose: gt`Rose`,
   };
+  const spriteLabels: Record<PersistentAgentSprite, string> = {
+    kevin: gt`Kevin`,
+    spartan: gt`Spartan`,
+    terminal: gt`Terminal`,
+    droplet: gt`Droplet`,
+    ember: gt`Ember`,
+    owl: gt`Owl`,
+    sprout: gt`Sprout`,
+    stack: gt`Stack`,
+    nullbot: gt`Nullbot`,
+  };
   const toggleProject = (projectId: ProjectId, checked: boolean) =>
     onChange((current) => {
       const projectIds = checked
@@ -723,6 +740,29 @@ function AgentFields({
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex flex-col items-center gap-1.5 rounded-xl border border-border bg-card/60 px-4 py-3 text-center">
+        <span
+          aria-hidden
+          className={cn(
+            "flex size-16 items-center justify-center rounded-2xl border border-border/80 shadow-xs",
+            AGENT_ACCENT_STYLES[values.accent].tile,
+          )}
+        >
+          <AgentSprite
+            sprite={values.sprite}
+            size={48}
+            activity={values.paused ? "detached" : "idle"}
+          />
+        </span>
+        <span className="max-w-full truncate text-sm font-semibold">
+          {values.name.trim() || gt`New Agent`}
+        </span>
+        {values.role.trim() ? (
+          <span className="max-w-full truncate text-xs text-muted-foreground">
+            {values.role.trim()}
+          </span>
+        ) : null}
+      </div>
       <div className="grid grid-cols-1 gap-x-3 gap-y-1 text-sm sm:grid-cols-[7rem_minmax(0,1fr)] sm:items-center sm:gap-y-2">
         <span className={ROW_LABEL_CLASS}>
           <T>Name</T>
@@ -744,22 +784,28 @@ function AgentFields({
           onChange={(event) => set({ role: event.currentTarget.value })}
         />
         <span className={ROW_LABEL_CLASS}>
-          <T>Avatar</T>
+          <T>Character</T>
         </span>
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <div className="flex flex-wrap gap-1" role="group" aria-label={gt`Emoji`}>
-            {AGENT_AVATAR_EMOJIS.map((emoji) => (
-              <Button
-                key={emoji}
-                size="icon-sm"
-                variant={values.emoji === emoji ? "secondary" : "ghost"}
-                aria-pressed={values.emoji === emoji}
-                aria-label={emoji}
-                onClick={() => set({ emoji })}
-              >
-                <span aria-hidden>{emoji}</span>
-              </Button>
-            ))}
+        <div className="flex min-w-0 flex-col gap-2">
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={gt`Character sprite`}>
+            {AGENT_SPRITE_META.map((item) => {
+              const selected = values.sprite === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => set({ sprite: item.id, emoji: item.fallbackEmoji })}
+                  className={cn(
+                    "flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-border bg-card/50 px-2 py-1.5 text-left text-xs font-medium text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    selected && "border-ring bg-secondary ring-2 ring-inset ring-ring",
+                  )}
+                >
+                  <AgentSprite sprite={item.id} size={24} />
+                  <span className="min-w-0 truncate">{spriteLabels[item.id]}</span>
+                </button>
+              );
+            })}
           </div>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label={gt`Accent`}>
             {ACCENTS.map((accent) => (
@@ -770,7 +816,7 @@ function AgentFields({
                 aria-label={accentNames[accent]}
                 onClick={() => set({ accent })}
                 className={cn(
-                  "flex size-6 items-center justify-center rounded-md text-xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  "flex size-7 items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                   AGENT_ACCENT_STYLES[accent].tile,
                   values.accent === accent && [
                     "ring-2 ring-inset",
@@ -778,7 +824,7 @@ function AgentFields({
                   ],
                 )}
               >
-                <span aria-hidden>{values.emoji}</span>
+                <AgentSprite sprite={values.sprite} size={18} />
               </button>
             ))}
           </div>

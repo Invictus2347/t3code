@@ -10,10 +10,19 @@ import type {
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { T, part, plural, useGT } from "gt-react";
+import {
+  Columns3Icon,
+  FactoryIcon,
+  HouseIcon,
+  PencilIcon,
+  PlusIcon,
+  UsersIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { cn, newThreadId } from "~/lib/utils";
 import { deriveProviderInstanceEntries } from "~/providerInstances";
+import { useRightPanelStore } from "~/rightPanelStore";
 import {
   agentCommands,
   agentsListAtom,
@@ -28,10 +37,14 @@ import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { DEFAULT_INTERACTION_MODE } from "~/types";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { openCouncilLaunchDialog } from "../council/councilLaunch";
+import { openFactoryHandoffDialog } from "../factory/factoryHandoff";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { AgentSprite, agentSpriteActivity, resolveAgentSprite } from "./AgentSprite";
 import {
   AGENT_ACCENT_STYLES,
+  agentLiveStatus,
   collectAgentChildWorkers,
   findAgentForThread,
 } from "./agentTemplates";
@@ -73,12 +86,25 @@ function AgentStrip(props: {
   const [pendingAttachThreadId, setPendingAttachThreadId] = useState<ThreadId | null>(null);
   const workers = collectAgentChildWorkers(agent, shells);
   const projectCount = agent.projectIds.length;
+  const projectId = agent.primaryProjectId ?? agent.projectIds[0] ?? shell?.projectId ?? null;
+  const liveStatus = agentLiveStatus(summary, workers);
+  const sprite = resolveAgentSprite(agent.avatar);
+  const activity = agentSpriteActivity(liveStatus);
+  const statusLabel = {
+    paused: gt`Paused`,
+    "needs-you": gt`Waiting on you`,
+    working: gt`Working`,
+    idle: gt`Ready`,
+  }[liveStatus];
 
   const startChat = async () => {
-    const projectId = agent.primaryProjectId ?? agent.projectIds[0] ?? shell?.projectId ?? null;
+    const targetProjectId =
+      agent.primaryProjectId ?? agent.projectIds[0] ?? shell?.projectId ?? null;
     const modelSelection = agent.defaultModelSelection ?? shell?.modelSelection ?? null;
     if (creating) return;
-    if (pendingAttachThreadId === null && (projectId === null || modelSelection === null)) return;
+    if (pendingAttachThreadId === null && (targetProjectId === null || modelSelection === null)) {
+      return;
+    }
     setCreating(true);
     setError(null);
     let threadId = pendingAttachThreadId;
@@ -88,7 +114,7 @@ function AgentStrip(props: {
         environmentId: threadRef.environmentId,
         input: {
           threadId,
-          projectId: projectId!,
+          projectId: targetProjectId!,
           title: agent.name,
           modelSelection: modelSelection!,
           runtimeMode: agent.runtimeMode,
@@ -124,40 +150,54 @@ function AgentStrip(props: {
     <div
       role="group"
       aria-label={gt`Agent ${{ name: agent.name }}`}
-      className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border px-3 py-1.5"
+      className="flex w-full min-w-0 flex-col items-center gap-1.5 border-b border-border bg-background/80 px-3 py-2.5"
     >
-      <span className="flex min-w-0 max-w-full items-center gap-1.5 text-xs">
+      <button
+        type="button"
+        aria-label={gt`Open Agent Home for ${{ name: agent.name }}`}
+        className={cn(
+          "flex max-w-full min-w-0 cursor-pointer flex-col items-center gap-1 rounded-xl px-2 py-0.5 outline-none",
+          PRESSABLE_CLASS,
+        )}
+        onClick={() => requestOpenAgentHomePanel(threadRef, "work")}
+      >
         <span
           aria-hidden
           className={cn(
-            "flex size-5 shrink-0 items-center justify-center rounded-md leading-none",
+            "flex size-11 shrink-0 items-center justify-center rounded-2xl border border-border/80 shadow-xs",
             AGENT_ACCENT_STYLES[agent.avatar.accent].tile,
           )}
         >
-          {agent.avatar.emoji}
+          <AgentSprite sprite={sprite} size={34} activity={activity} />
         </span>
-        <span className="min-w-0 truncate font-medium">{agent.name}</span>
-        {projectCount > 0 ? (
-          <span className="shrink-0 text-muted-foreground tabular-nums">
-            {gt`${plural(
-              { count: projectCount },
-              {
-                one: part`${{ count: projectCount }} project`,
-                other: part`${{ count: projectCount }} projects`,
-              },
-            )}`}
-          </span>
-        ) : null}
+        <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border bg-card px-3 py-0.5 text-xs font-semibold text-foreground shadow-xs">
+          <span className="min-w-0 truncate">{agent.name}</span>
+        </span>
+      </button>
+      <div className="flex max-w-full min-w-0 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
         {agent.paused ? (
           <Badge variant="warning" size="sm">
             {gt`Paused`}
           </Badge>
+        ) : (
+          <span>{statusLabel}</span>
+        )}
+        {projectCount > 0 ? (
+          <>
+            <span aria-hidden>·</span>
+            <span className="shrink-0 tabular-nums">
+              {gt`${plural(
+                { count: projectCount },
+                {
+                  one: part`${{ count: projectCount }} project`,
+                  other: part`${{ count: projectCount }} projects`,
+                },
+              )}`}
+            </span>
+          </>
         ) : null}
-      </span>
-      {workers.map((worker) => (
-        <WorkerChip key={worker.id} threadRef={threadRef} shell={worker} />
-      ))}
-      <span className="ms-auto flex min-w-0 max-w-full flex-wrap items-center gap-1">
+      </div>
+      <div className="flex max-w-full min-w-0 flex-wrap items-center justify-center gap-1">
         {summary.needsYouCount > 0 ? (
           <Button
             size="xs"
@@ -172,9 +212,35 @@ function AgentStrip(props: {
           variant="ghost"
           onClick={() => requestOpenAgentHomePanel(threadRef, "work")}
         >
+          <HouseIcon aria-hidden className="size-3.5" />
           {gt`Agent Home`}
         </Button>
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => useRightPanelStore.getState().open(threadRef, "kanbanana")}
+        >
+          <Columns3Icon aria-hidden className="size-3.5" />
+          {gt`Kanbanana`}
+        </Button>
+        <Button size="xs" variant="ghost" onClick={() => openFactoryHandoffDialog({ threadRef })}>
+          <FactoryIcon aria-hidden className="size-3.5" />
+          {gt`Factory`}
+        </Button>
+        {projectId !== null ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() =>
+              openCouncilLaunchDialog({ environmentId: threadRef.environmentId, projectId })
+            }
+          >
+            <UsersIcon aria-hidden className="size-3.5" />
+            {gt`Council`}
+          </Button>
+        ) : null}
         <Button size="xs" variant="ghost" disabled={creating} onClick={() => void startChat()}>
+          <PlusIcon aria-hidden className="size-3.5" />
           {creating ? gt`Starting…` : gt`New chat`}
         </Button>
         <Button
@@ -184,13 +250,21 @@ function AgentStrip(props: {
             openEditAgentDialog({ environmentId: threadRef.environmentId, agentId: agent.id })
           }
         >
+          <PencilIcon aria-hidden className="size-3.5" />
           {gt`Edit`}
         </Button>
-      </span>
+      </div>
+      {workers.length > 0 ? (
+        <div className="flex max-w-full min-w-0 flex-wrap items-center justify-center gap-1.5">
+          {workers.map((worker) => (
+            <WorkerChip key={worker.id} threadRef={threadRef} shell={worker} />
+          ))}
+        </div>
+      ) : null}
       {error !== null ? (
         <div
           role="alert"
-          className="flex w-full flex-wrap items-center gap-2 text-xs text-destructive-foreground"
+          className="flex w-full flex-wrap items-center justify-center gap-2 text-xs text-destructive-foreground"
         >
           <span>{error}</span>
           {pendingAttachThreadId !== null ? (

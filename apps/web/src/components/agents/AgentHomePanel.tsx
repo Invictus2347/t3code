@@ -9,12 +9,20 @@ import {
   type PersistentAgentManagedThread,
   type PersistentAgentOverview,
   type PersistentAgentSummary,
+  type ProjectId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
-import { ArrowUpRightIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  BookOpenIcon,
+  Columns3Icon,
+  FactoryIcon,
+  PencilIcon,
+  UsersIcon,
+} from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
 import { usePrimarySettings } from "~/hooks/useSettings";
@@ -29,6 +37,7 @@ import {
   agentsListAtom,
   agentsOverviewAtom,
   agentsReadTopicAtom,
+  openEditAgentDialog,
 } from "~/state/agents";
 import { useThreadShell } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
@@ -38,10 +47,13 @@ import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatDateTimeTimestamp, formatUpcomingTimestamp } from "~/timestampFormat";
 import { DEFAULT_INTERACTION_MODE } from "~/types";
+import { openCouncilLaunchDialog } from "../council/councilLaunch";
+import { openFactoryHandoffDialog } from "../factory/factoryHandoff";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
+import { AgentSprite, agentSpriteActivity, resolveAgentSprite } from "./AgentSprite";
 import { AGENT_ACCENT_STYLES, findAgentForThread } from "./agentTemplates";
 
 const EMPTY_AGENTS: ReadonlyArray<PersistentAgentSummary> = [];
@@ -139,6 +151,23 @@ function AgentHome(props: {
   const tabBaseId = useId();
   const detail = detailQuery.data;
   const overview = overviewQuery.data;
+  const projectId = agent.primaryProjectId ?? agent.projectIds[0] ?? null;
+  const hasActiveWorker = (overview?.managedThreads ?? []).some(
+    (thread) => thread.isChildWorker && ACTIVE_STATUSES.has(thread.status),
+  );
+  const status = agent.paused
+    ? "paused"
+    : summary.needsYouCount > 0
+      ? "needs-you"
+      : summary.workingItemCount > 0 || hasActiveWorker
+        ? "working"
+        : "idle";
+  const statusLabel = {
+    paused: gt`Paused`,
+    "needs-you": gt`Waiting on you`,
+    working: gt`Working`,
+    idle: gt`Ready`,
+  }[status];
   const jumpTo: JumpTo = (threadId) =>
     void navigate({
       to: "/$environmentId/$threadId",
@@ -158,22 +187,63 @@ function AgentHome(props: {
 
   return (
     <>
-      <header className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2">
+      <header className="flex min-w-0 flex-col items-center gap-2 border-b border-border px-3 py-3 text-center">
         <span
           aria-hidden
           className={cn(
-            "flex size-6 shrink-0 items-center justify-center rounded-md text-sm leading-none",
+            "flex size-14 shrink-0 items-center justify-center rounded-2xl border border-border/80 shadow-xs",
             AGENT_ACCENT_STYLES[agent.avatar.accent].tile,
           )}
         >
-          {agent.avatar.emoji}
+          <AgentSprite
+            sprite={resolveAgentSprite(agent.avatar)}
+            size={44}
+            activity={agentSpriteActivity(status)}
+          />
         </span>
-        <h2 className="min-w-0 truncate text-sm font-semibold">{agent.name}</h2>
-        {agent.paused ? (
-          <Badge variant="warning" size="sm">
-            {gt`Paused`}
-          </Badge>
-        ) : null}
+        <div className="flex max-w-full min-w-0 flex-col items-center gap-0.5">
+          <div className="flex max-w-full min-w-0 items-center justify-center gap-1.5">
+            <h2 className="min-w-0 truncate text-sm font-semibold">{agent.name}</h2>
+            {agent.paused ? (
+              <Badge variant="warning" size="sm">
+                {gt`Paused`}
+              </Badge>
+            ) : null}
+          </div>
+          <p className="max-w-full truncate text-xs text-muted-foreground">
+            {agent.role ? agent.role : statusLabel}
+          </p>
+        </div>
+        <div className="flex max-w-full min-w-0 flex-wrap items-center justify-center gap-1">
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => useRightPanelStore.getState().open(threadRef, "kanbanana")}
+          >
+            <Columns3Icon aria-hidden className="size-3.5" />
+            {gt`Kanbanana`}
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => openFactoryHandoffDialog({ threadRef })}
+          >
+            <FactoryIcon aria-hidden className="size-3.5" />
+            {gt`Factory`}
+          </Button>
+          <Button size="xs" variant="outline" onClick={() => setTab("memory")}>
+            <BookOpenIcon aria-hidden className="size-3.5" />
+            {gt`Soul`}
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => openEditAgentDialog({ environmentId, agentId: agent.id })}
+          >
+            <PencilIcon aria-hidden className="size-3.5" />
+            {gt`Edit`}
+          </Button>
+        </div>
       </header>
       <div
         role="tablist"
@@ -265,6 +335,7 @@ function AgentHome(props: {
           <WorkTab
             threadRef={threadRef}
             agentId={agent.id}
+            projectId={projectId}
             items={detail.items}
             threads={overview?.managedThreads ?? []}
             jumpTo={jumpTo}
@@ -499,12 +570,13 @@ const WORK_GROUPS: ReadonlyArray<PersistentAgentItemStatus> = [
 function WorkTab(props: {
   readonly threadRef: ScopedThreadRef;
   readonly agentId: PersistentAgentId;
+  readonly projectId: ProjectId | null;
   readonly items: ReadonlyArray<PersistentAgentItem>;
   readonly threads: ReadonlyArray<PersistentAgentManagedThread>;
   readonly jumpTo: JumpTo;
 }) {
   const gt = useGT();
-  const { threadRef, agentId } = props;
+  const { threadRef, agentId, projectId } = props;
   const upsertItem = useAtomCommand(agentCommands.upsertItem, { reportFailure: false });
   const deleteItem = useAtomCommand(agentCommands.deleteItem, { reportFailure: false });
   const [title, setTitle] = useState("");
@@ -673,6 +745,41 @@ function WorkTab(props: {
             ))}
           </ul>
         )}
+      </section>
+      <section aria-label={gt`Lanes and pipelines`} className="flex min-w-0 flex-col gap-1.5">
+        <h3 className={SECTION_HEADING_CLASS}>
+          <T>Lanes and pipelines</T>
+        </h3>
+        <div className="flex min-w-0 flex-wrap gap-1.5">
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => useRightPanelStore.getState().open(threadRef, "kanbanana")}
+          >
+            <Columns3Icon aria-hidden className="size-3.5" />
+            {gt`Open Kanbanana board`}
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => openFactoryHandoffDialog({ threadRef })}
+          >
+            <FactoryIcon aria-hidden className="size-3.5" />
+            {gt`Factory handoff`}
+          </Button>
+          {projectId !== null ? (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                openCouncilLaunchDialog({ environmentId: threadRef.environmentId, projectId })
+              }
+            >
+              <UsersIcon aria-hidden className="size-3.5" />
+              {gt`Start Council`}
+            </Button>
+          ) : null}
+        </div>
       </section>
     </>
   );

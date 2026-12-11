@@ -41,6 +41,7 @@ vi.mock("~/state/agents", async () => {
     agentsGetAtom: () => state.detailAtom,
     agentsOverviewAtom: () => state.overviewAtom,
     agentsReadTopicAtom: () => state.topicAtom,
+    openEditAgentDialog: (value: unknown) => state.calls.push({ name: "openEdit", value }),
     agentCommands: {
       answerItem: command("answerItem"),
       upsertItem: command("upsertItem"),
@@ -79,6 +80,8 @@ function record(name: string) {
 }
 
 import { useRightPanelStore } from "~/rightPanelStore";
+import { councilLaunchTargetAtom } from "../council/councilLaunch";
+import { factoryHandoffTargetAtom } from "../factory/factoryHandoff";
 import { AgentHomePanel, AgentHomePanelOpener } from "./AgentHomePanel";
 
 const env = EnvironmentId.make("env");
@@ -530,5 +533,38 @@ describe("AgentHomePanel", () => {
 
     await userEvent.keyboard("{Home}");
     await expect.element(needsTab).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("renders the Contact Dossier sprite header and quick action pills for Kanbanana, Factory, Soul, and Edit", async () => {
+    setup();
+    const openPanel = vi.spyOn(useRightPanelStore.getState(), "open").mockImplementation(() => {});
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <AgentHomePanel threadRef={threadRef} />
+      </AppAtomRegistryProvider>,
+    );
+    try {
+      const sprite = screen.container.querySelector('svg[data-sprite="kevin"]');
+      expect(sprite).not.toBeNull();
+      expect(sprite?.getAttribute("data-activity")).toBe("waiting");
+
+      await screen.getByRole("button", { name: "Kanbanana" }).click();
+      expect(openPanel).toHaveBeenCalledWith(threadRef, "kanbanana");
+
+      await screen.getByRole("button", { name: "Factory" }).click();
+      expect(appAtomRegistry.get(factoryHandoffTargetAtom)).toEqual({ threadRef });
+
+      await screen.getByRole("button", { name: "Soul" }).click();
+      await expect
+        .element(screen.getByRole("tab", { name: "Memory" }))
+        .toHaveAttribute("aria-selected", "true");
+
+      await screen.getByRole("button", { name: "Edit" }).click();
+      expect(calls("openEdit")[0]!.value).toEqual({ environmentId: env, agentId: "agent-1" });
+    } finally {
+      openPanel.mockRestore();
+      appAtomRegistry.set(factoryHandoffTargetAtom, null);
+      appAtomRegistry.set(councilLaunchTargetAtom, null);
+    }
   });
 });

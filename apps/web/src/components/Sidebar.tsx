@@ -3581,6 +3581,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {!isSearchingThreads ? (
             <SidebarAgentsSection
               initialProjectId={scopedProjectGroups[0]?.memberProjectRefs[0]?.projectId ?? null}
+              activeThreadKey={routeThreadKey}
             />
           ) : null}
           {isSearchingThreads ? (

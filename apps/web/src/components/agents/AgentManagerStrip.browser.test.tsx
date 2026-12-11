@@ -9,6 +9,10 @@ import { expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 
+import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { councilLaunchTargetAtom } from "../council/councilLaunch";
+import { factoryHandoffTargetAtom } from "../factory/factoryHandoff";
 import { render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({
@@ -104,6 +108,27 @@ function setup(agents: ReadonlyArray<PersistentAgentSummary>) {
   state.attachThread = vi.fn(async (_input: unknown) => AsyncResult.success(undefined));
 }
 
+async function renderStrip(
+  agents: ReadonlyArray<PersistentAgentSummary>,
+  options: { readonly container?: HTMLElement } = {},
+) {
+  setup(agents);
+  const screen = await render(
+    <AppAtomRegistryProvider>
+      <AgentManagerStrip threadRef={threadRef} />
+    </AppAtomRegistryProvider>,
+    options,
+  );
+  const disposeScreen = screen[Symbol.asyncDispose].bind(screen);
+  return Object.assign(screen, {
+    [Symbol.asyncDispose]: async () => {
+      await disposeScreen();
+      appAtomRegistry.set(factoryHandoffTargetAtom, null);
+      appAtomRegistry.set(councilLaunchTargetAtom, null);
+    },
+  });
+}
+
 it("renders nothing for a thread that no agent owns", async () => {
   setup([summary({ primaryThreadId: null, threadIds: [ThreadId.make("other")] })]);
   await using screen = await render(<AgentManagerStrip threadRef={threadRef} />);
@@ -192,4 +217,28 @@ it("stays on the current chat when attaching a new chat fails and retries attach
   const secondAttach = state.attachThread.mock.calls[1]![0] as { input: { threadId: string } };
   expect(secondAttach.input.threadId).toBe(firstAttach.input.threadId);
   expect(screen.router!.state.location.pathname).toBe(`/env/${firstAttach.input.threadId}`);
+});
+
+it("renders Kevin sprite and opens Kanbanana, Factory, and Council from quick actions", async () => {
+  await using screen = await renderStrip([summary()]);
+  const openPanel = vi.spyOn(useRightPanelStore.getState(), "open").mockImplementation(() => {});
+  try {
+    const sprite = screen.container.querySelector('svg[data-sprite="kevin"]');
+    expect(sprite).not.toBeNull();
+    expect(sprite?.getAttribute("data-activity")).toBe("waiting");
+
+    await screen.getByRole("button", { name: "Kanbanana" }).click();
+    expect(openPanel).toHaveBeenCalledWith(threadRef, "kanbanana");
+
+    await screen.getByRole("button", { name: "Factory" }).click();
+    expect(appAtomRegistry.get(factoryHandoffTargetAtom)).toEqual({ threadRef });
+
+    await screen.getByRole("button", { name: "Council" }).click();
+    expect(appAtomRegistry.get(councilLaunchTargetAtom)).toEqual({
+      environmentId: env,
+      projectId: "p1",
+    });
+  } finally {
+    openPanel.mockRestore();
+  }
 });
