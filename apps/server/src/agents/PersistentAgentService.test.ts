@@ -58,12 +58,22 @@ describe("PersistentAgentService", () => {
       });
 
       assert.strictEqual(first.agent.slug, "release-bot");
+      assert.strictEqual(first.agent.avatar.sprite, "spartan");
       assert.strictEqual(second.agent.slug, "release-bot-2");
+      assert.strictEqual(second.agent.avatar.sprite, "kevin");
       assert.include(first.soul, "I shepherd releases.");
       assert.strictEqual(second.soul, "Custom soul");
       assert.strictEqual(second.agent.primaryProjectId, "project-a");
       assert.isTrue(second.agent.isolateWorkersInWorktrees);
       assert.isTrue(yield* fileSystem.exists(yield* agentFile("release-bot-2", "items.json")));
+
+      const explicitSprite = yield* agents.create({
+        name: "Owl QA",
+        avatar: { emoji: "🧪", accent: "violet", sprite: "owl" },
+      });
+      const reloaded = yield* agents.get({ agentId: explicitSprite.agent.id });
+      assert.strictEqual(reloaded.agent.avatar.sprite, "owl");
+      yield* agents.delete({ agentId: explicitSprite.agent.id });
 
       const { agents: listed } = yield* agents.list();
       assert.deepEqual(
@@ -76,6 +86,52 @@ describe("PersistentAgentService", () => {
       assert.isFalse(yield* fileSystem.exists(yield* agentFile("release-bot")));
       assert.strictEqual(yield* reasonOf(agents.get({ agentId: first.agent.id })), "not-found");
     }).pipe(Effect.provide(serviceLayer)),
+  );
+
+  it.effect("loads a legacy registry.json without sprite fields and without quarantining it", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const agentsDir = path.join(config.stateDir, "agents");
+      const legacyAgentDir = path.join(agentsDir, "legacy-pm");
+      yield* fileSystem.makeDirectory(legacyAgentDir, { recursive: true });
+      yield* fileSystem.writeFileString(path.join(legacyAgentDir, "SOUL.md"), "Legacy soul");
+      yield* fileSystem.writeFileString(
+        path.join(agentsDir, "registry.json"),
+        JSON.stringify({
+          version: 1,
+          agents: [
+            {
+              id: "agent-legacy-1",
+              slug: "legacy-pm",
+              name: "Legacy PM",
+              role: "Legacy coordinator",
+              avatar: { emoji: "🧭", accent: "blue" },
+              projectIds: [],
+              primaryProjectId: null,
+              defaultModelSelection: null,
+              runtimeMode: "full-access",
+              isolateWorkersInWorktrees: true,
+              paused: false,
+              primaryThreadId: null,
+              threadIds: [],
+              order: 0,
+              createdAt: "2026-12-01T00:00:00.000Z",
+              updatedAt: "2026-12-01T00:00:00.000Z",
+            },
+          ],
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const agents = yield* PersistentAgentService.PersistentAgentService;
+        const { agents: listed } = yield* agents.list();
+        assert.strictEqual(listed.length, 1);
+        assert.deepEqual(listed[0]?.agent.avatar, { emoji: "🧭", accent: "blue" });
+        assert.isFalse(yield* fileSystem.exists(path.join(agentsDir, "registry.json.unreadable")));
+      }).pipe(Effect.provide(PersistentAgentService.layer));
+    }).pipe(Effect.provide(base)),
   );
 
   it.effect("keeps memory history and topics inside the agent's folder", () =>

@@ -9,6 +9,10 @@ import { expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 
+import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { councilLaunchTargetAtom } from "../council/councilLaunch";
+import { factoryHandoffTargetAtom } from "../factory/factoryHandoff";
 import { render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({
@@ -104,6 +108,27 @@ function setup(agents: ReadonlyArray<PersistentAgentSummary>) {
   state.attachThread = vi.fn(async (_input: unknown) => AsyncResult.success(undefined));
 }
 
+async function renderStrip(
+  agents: ReadonlyArray<PersistentAgentSummary>,
+  options: { readonly container?: HTMLElement } = {},
+) {
+  setup(agents);
+  const screen = await render(
+    <AppAtomRegistryProvider>
+      <AgentManagerStrip threadRef={threadRef} />
+    </AppAtomRegistryProvider>,
+    options,
+  );
+  const disposeScreen = screen[Symbol.asyncDispose].bind(screen);
+  return Object.assign(screen, {
+    [Symbol.asyncDispose]: async () => {
+      await disposeScreen();
+      appAtomRegistry.set(factoryHandoffTargetAtom, null);
+      appAtomRegistry.set(councilLaunchTargetAtom, null);
+    },
+  });
+}
+
 it("renders nothing for a thread that no agent owns", async () => {
   setup([summary({ primaryThreadId: null, threadIds: [ThreadId.make("other")] })]);
   await using screen = await render(<AgentManagerStrip threadRef={threadRef} />);
@@ -155,14 +180,38 @@ it("opens a worker thread from its chip", async () => {
   expect(screen.router!.state.location.pathname).toBe("/env/w-1");
 });
 
-it("keeps the strip inside a narrow chat at 320px", async () => {
-  setup([summary({ name: "A".repeat(120) })]);
-  const container = document.createElement("div");
-  container.style.width = "320px";
-  await using screen = await render(<AgentManagerStrip threadRef={threadRef} />, { container });
-  await expect.element(screen.getByRole("button", { name: "Agent Home" })).toBeVisible();
-  const strip = container.firstElementChild as HTMLElement;
-  expect(strip.scrollWidth).toBeLessThanOrEqual(container.clientWidth);
+it("keeps tracks separated without overlap across narrow (320px), split (440px), and wide (600px) strips", async () => {
+  const intersects = (a: DOMRect, b: DOMRect) =>
+    !(
+      a.right <= b.left + 1 ||
+      b.right <= a.left + 1 ||
+      a.bottom <= b.top + 1 ||
+      b.bottom <= a.top + 1
+    );
+
+  for (const width of [320, 440, 600]) {
+    setup([summary({ name: "A".repeat(120), paused: true })]);
+    const container = document.createElement("div");
+    container.style.width = `${width}px`;
+    await using screen = await render(<AgentManagerStrip threadRef={threadRef} />, { container });
+    const home = screen.getByRole("button", { name: "Agent Home" });
+    await expect.element(home).toBeVisible();
+    const strip = container.firstElementChild as HTMLElement;
+    expect(strip.scrollWidth, `width=${width}`).toBeLessThanOrEqual(container.clientWidth);
+
+    const needsRect = screen
+      .getByRole("button", { name: "2 needs you" })
+      .element()
+      .getBoundingClientRect();
+    const homeRect = home.element().getBoundingClientRect();
+    const kanbananaRect = screen
+      .getByRole("button", { name: "Kanbanana" })
+      .element()
+      .getBoundingClientRect();
+    expect(intersects(needsRect, homeRect), `needs vs home at ${width}px`).toBe(false);
+    expect(intersects(homeRect, kanbananaRect), `home vs kanbanana at ${width}px`).toBe(false);
+    expect(intersects(needsRect, kanbananaRect), `needs vs kanbanana at ${width}px`).toBe(false);
+  }
 });
 
 it("stays on the current chat when attaching a new chat fails and retries attachment without creating a second thread", async () => {
@@ -192,4 +241,29 @@ it("stays on the current chat when attaching a new chat fails and retries attach
   const secondAttach = state.attachThread.mock.calls[1]![0] as { input: { threadId: string } };
   expect(secondAttach.input.threadId).toBe(firstAttach.input.threadId);
   expect(screen.router!.state.location.pathname).toBe(`/env/${firstAttach.input.threadId}`);
+});
+
+it("renders Kevin sprite without duplicate Agent Home buttons and opens Kanbanana, Factory, and Council", async () => {
+  await using screen = await renderStrip([summary()]);
+  const openPanel = vi.spyOn(useRightPanelStore.getState(), "open").mockImplementation(() => {});
+  try {
+    expect(screen.container.querySelectorAll('button[aria-label="Agent Home"]')).toHaveLength(1);
+    const sprite = screen.container.querySelector('svg[data-sprite="kevin"]');
+    expect(sprite).not.toBeNull();
+    expect(sprite?.getAttribute("data-activity")).toBe("waiting");
+
+    await screen.getByRole("button", { name: "Kanbanana" }).click();
+    expect(openPanel).toHaveBeenCalledWith(threadRef, "kanbanana");
+
+    await screen.getByRole("button", { name: "Factory" }).click();
+    expect(appAtomRegistry.get(factoryHandoffTargetAtom)).toEqual({ threadRef });
+
+    await screen.getByRole("button", { name: "Council" }).click();
+    expect(appAtomRegistry.get(councilLaunchTargetAtom)).toEqual({
+      environmentId: env,
+      projectId: "p1",
+    });
+  } finally {
+    openPanel.mockRestore();
+  }
 });

@@ -8,19 +8,6 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 
-export const AGENT_AVATAR_EMOJIS = [
-  "🧭",
-  "🚢",
-  "🐞",
-  "🧪",
-  "✨",
-  "🤖",
-  "🦉",
-  "⚡",
-  "🛠️",
-  "📋",
-] as const;
-
 export const AGENT_ACCENT_STYLES: Record<
   PersistentAgentAccent,
   { readonly tile: string; readonly badge: string; readonly ring: string }
